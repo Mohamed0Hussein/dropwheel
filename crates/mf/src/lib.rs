@@ -9,9 +9,13 @@
 #![cfg(windows)]
 
 use std::ffi::c_void;
+use std::fs::File;
 use std::io::Write;
+use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
 use std::sync::OnceLock;
 
+use tempfile::TempPath;
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Media::MediaFoundation::{
     IMFAttributes, IMFByteStream, IMFCollection, IMFMediaBuffer, IMFMediaType, IMFSample,
@@ -60,6 +64,15 @@ impl From<windows::core::Error> for Error {
     }
 }
 
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Error {
+            code: e.raw_os_error().unwrap_or(0),
+            message: e.to_string(),
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 fn missing(message: &str) -> Error {
@@ -77,7 +90,7 @@ struct Api {
     create_media_type: unsafe extern "system" fn(Out) -> HRESULT,
     create_sample: unsafe extern "system" fn(Out) -> HRESULT,
     create_memory_buffer: unsafe extern "system" fn(u32, Out) -> HRESULT,
-    create_temp_file: unsafe extern "system" fn(i32, i32, i32, Out) -> HRESULT,
+    create_file: unsafe extern "system" fn(i32, i32, i32, PCWSTR, Out) -> HRESULT,
     create_sink_writer: unsafe extern "system" fn(PCWSTR, *mut c_void, *mut c_void, Out) -> HRESULT,
     output_types: unsafe extern "system" fn(*const GUID, u32, *mut c_void, Out) -> HRESULT,
 }
@@ -112,7 +125,7 @@ fn api() -> Result<&'static Api> {
                 create_media_type: address(platform, s!("MFCreateMediaType"))?,
                 create_sample: address(platform, s!("MFCreateSample"))?,
                 create_memory_buffer: address(platform, s!("MFCreateMemoryBuffer"))?,
-                create_temp_file: address(platform, s!("MFCreateTempFile"))?,
+                create_file: address(platform, s!("MFCreateFile"))?,
                 create_sink_writer: address(read_write, s!("MFCreateSinkWriterFromURL"))?,
                 output_types: address(transcode, s!("MFTranscodeGetAudioOutputAvailableTypes"))?,
             };
@@ -187,11 +200,10 @@ fn try_silence(format: Format) -> Result<Vec<u8>> {
 /// Frames handed to Windows at a time.
 const BLOCK: usize = 8192;
 
-/// Encodes 16-bit sound into a temporary file that Windows deletes by itself. The MP4
-/// writer does not accept a stream in memory.
+/// Encodes 16-bit sound into a temporary file. The MP4 writer does not accept a
+/// stream in memory.
 pub struct Encoder {
     writer: IMFSinkWriter,
-    bytes: IMFByteStream,
     api: &'static Api,
     stream: u32,
     rate: u32,
@@ -199,6 +211,8 @@ pub struct Encoder {
     waiting: Vec<i16>,
     /// Frames written so far.
     position: u64,
+    /// Deleted when dropped, which has to be after the writer lets go of it.
+    file: TempPath,
     // Last, so that it outlives the interfaces above.
     _com: Com,
 }
@@ -207,16 +221,26 @@ impl Encoder {
     /// `rate` is 44100 or 48000, or also 32000 for MP3; `channels` is 1 or 2. The nearest
     /// bitrate Windows offers is used.
     pub fn new(format: Format, rate: u32, channels: u32, kbps: u32) -> Result<Encoder> {
+        Self::new_in(&std::env::temp_dir(), format, rate, channels, kbps)
+    }
+
+    fn new_in(dir: &Path, format: Format, rate: u32, channels: u32, kbps: u32) -> Result<Encoder> {
+        let file = tempfile::Builder::new()
+            .prefix("dropwheel-")
+            .tempfile_in(dir)?
+            .into_temp_path();
+        let name: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
         let com = Com::init();
         let api = api()?;
         // SAFETY: the functions are called as the Windows SDK declares them, with live
         // interfaces, and the methods have no further preconditions.
         unsafe {
             let bytes: IMFByteStream = make(|out| {
-                (api.create_temp_file)(
+                (api.create_file)(
                     MF_ACCESSMODE_READWRITE.0,
                     MF_OPENMODE_DELETE_IF_EXIST.0,
                     MF_FILEFLAGS_NONE.0,
+                    PCWSTR(name.as_ptr()),
                     out,
                 )
             })?;
@@ -244,13 +268,13 @@ impl Encoder {
             writer.BeginWriting()?;
             Ok(Encoder {
                 writer,
-                bytes,
                 api,
                 stream,
                 rate,
                 channels,
                 waiting: Vec::new(),
                 position: 0,
+                file,
                 _com: com,
             })
         }
@@ -299,25 +323,13 @@ impl Encoder {
         if !rest.is_empty() {
             self.send(&rest)?;
         }
-        // SAFETY: the stream is live, and each read gets a buffer of the length it is told.
-        unsafe {
-            self.writer.Finalize()?;
-            let mut left = self.bytes.GetLength()?;
-            self.bytes.SetCurrentPosition(0)?;
-            let mut part = vec![0u8; 1 << 16];
-            while left > 0 {
-                let mut got = 0;
-                self.bytes.Read(&mut part, &mut got)?;
-                if got == 0 {
-                    return Err(missing("the encoded sound could not be read back"));
-                }
-                out.write_all(&part[..got as usize]).map_err(|e| Error {
-                    code: e.raw_os_error().unwrap_or(0),
-                    message: e.to_string(),
-                })?;
-                left = left.saturating_sub(u64::from(got));
-            }
-        }
+        // SAFETY: a method on a live interface.
+        unsafe { self.writer.Finalize()? };
+        let Encoder { writer, file, .. } = self;
+        // Windows still holds the file through the writer.
+        drop(writer);
+        let mut encoded = File::open(&file)?;
+        std::io::copy(&mut encoded, out)?;
         Ok(())
     }
 }
@@ -399,14 +411,22 @@ mod tests {
                 );
                 continue;
             }
+            // Names that would read differently as a URL.
+            let dir = tempfile::Builder::new()
+                .prefix("a #1 %20 é ")
+                .tempdir()
+                .expect("folder");
             for (rate, channels, kbps) in [(48_000, 1, 96), (44_100, 2, 192)] {
-                let mut e = Encoder::new(format, rate, channels, kbps).expect("encoder");
+                let mut e =
+                    Encoder::new_in(dir.path(), format, rate, channels, kbps).expect("encoder");
                 for _ in 0..50 {
                     e.write(&vec![0; 1000 * channels as usize]).expect("write");
                 }
                 let mut bytes = Vec::new();
                 e.finish(&mut bytes).expect("finish");
                 assert!(bytes.len() > 1000);
+                let left = std::fs::read_dir(dir.path()).expect("folder").count();
+                assert_eq!(left, 0, "the temporary file stayed behind");
                 if let Some(signature) = signature {
                     assert_eq!(&bytes[4..8], signature);
                 }
