@@ -2,8 +2,16 @@ name: Dropwheel
 
 on:
   push:
+    # Not tags: release.yml runs these checks for them.
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      skip-installers:
+        description: Only check the code
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -66,11 +74,16 @@ jobs:
       - name: Third-party notices are up to date
         run: python scripts/make-notices.py --check
 
+      - name: Release script tests
+        run: python scripts/release-files.py --self-test
+
       - name: Build installers
+        if: ${{ !inputs.skip-installers }}
         run: npm run tauri build
         working-directory: ui
 
       - uses: actions/upload-artifact@v5
+        if: ${{ !inputs.skip-installers }}
         with:
           name: dropwheel-windows-x64
           path: |

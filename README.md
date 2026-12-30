@@ -7,7 +7,7 @@
 **Drop a file. Pick an action. Done.**
 
 A small Windows tray app that turns everyday file chores (converting, compressing,
-cropping, annotating, redacting) into one drag and one click.
+cropping, trimming, annotating, redacting) into one drag and one click.
 
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)
 ![Rust 1.92+](https://img.shields.io/badge/Rust-1.92%2B-B7410E?logo=rust&logoColor=white)
@@ -44,7 +44,7 @@ Small file jobs usually mean opening a heavy editor or uploading to a website yo
 know: shrink this photo for an email, turn that PDF into Word, hide an account number
 before sharing a scan. Dropwheel keeps a small shelf on your desktop instead. Drop files
 on it and a wheel of actions opens right where you let go. It only offers what makes
-sense for those files, and it works entirely on your PC.
+sense for those files, and all the work happens on your PC.
 
 ## Features
 
@@ -52,7 +52,9 @@ sense for those files, and it works entirely on your PC.
   shown.
 - **Convert anything common.** Images between JPG, PNG, WEBP, BMP, TIFF, AVIF and HEIC.
   Images to PDF and PDF pages to images. PDF to Word or text, and Word or text to PDF.
-- **Compress** photos and PDFs by quality, or down to a target size, with a live estimate
+- **Sound too.** Convert between MP3, M4A, WAV, FLAC, OGG and OPUS with the titles and
+  covers kept, trim and fade on a waveform, and even out the volume.
+- **Compress** photos, PDFs and sound by quality, or down to a target size, with a live estimate
   of the result.
 - **Crop and edit** with aspect presets, rotate, flip, black and white, brightness and
   contrast.
@@ -65,6 +67,8 @@ sense for those files, and it works entirely on your PC.
 - **Many files at once.** Drop several files and the action you pick applies to all of
   them.
 - **Safe by design.** Originals are never modified and nothing is ever overwritten.
+- **Stays up to date.** Installed copies tell you about a new version and install it when
+  you say so.
 - **Feels native.** Tray icon, notifications with Open and Show in Explorer, start with
   Windows, and light and dark themes that follow your system.
 
@@ -121,6 +125,22 @@ Actions that need choices open a dialog with a live preview.
       <p align="center"><b>Metadata</b>: see what a file gives away.</p>
     </td>
   </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/dialog-trim-dark.png">
+        <img src="docs/images/dialog-trim-light.png" alt="Trim dialog with two handles on a waveform">
+      </picture>
+      <p align="center"><b>Trim</b>: listen, then keep the part you want.</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/dialog-volume-dark.png">
+        <img src="docs/images/dialog-volume-light.png" alt="Volume dialog with Normalise and a decibel slider">
+      </picture>
+      <p align="center"><b>Volume</b>: normalise, or turn it up or down.</p>
+    </td>
+  </tr>
 </table>
 
 ## What it can do with each file
@@ -131,6 +151,7 @@ Actions that need choices open a dialog with a live preview.
 | **PDF** | DOCX, TXT, JPG, PNG, WEBP, BMP, TIFF | Compress, Crop, Redact, Metadata |
 | **Word (DOCX)** | PDF, TXT | Metadata |
 | **Text (TXT)** | DOCX, PDF | |
+| **Sound**: MP3, M4A, AAC, WAV, AIFF, FLAC, OGG, OPUS | MP3, M4A, WAV, FLAC, OGG, OPUS | Compress, Trim, Volume, Metadata |
 
 Dropwheel reads a file's type from its content, not its name, so a PNG renamed to `.jpg`
 is still treated as a PNG. Results are named after the original and the action:
@@ -178,6 +199,33 @@ information, XMP and private application data.
 
 </details>
 
+<details>
+<summary><b>Sound formats in detail</b></summary>
+
+<br>
+
+| Format | Read | Write | Notes |
+| --- | --- | --- | --- |
+| MP3 | Yes | With Windows' encoder | Converted at 192 kbps. |
+| M4A | Yes (AAC-LC and ALAC) | With Windows' encoder, as AAC | Converted at 192 kbps. Compressing goes down to 96 kbps. |
+| AAC | Yes | No | Edits are saved as M4A. |
+| WAV | Yes | Yes | 16-bit, or 24-bit when the original has more than 16. |
+| AIFF | Yes | No | Edits are saved as WAV. The dialogs cannot play it. |
+| FLAC | Yes | Yes | Lossless; 16-bit or 24-bit, like WAV. |
+| OGG (Vorbis) | Yes | Yes | Converted at about 192 kbps. |
+| OPUS | Yes | Yes | Converted at 128 kbps. |
+
+Windows' encoders are part of every edition except the "N" ones, which need Microsoft's
+free Media Feature Pack. Without them MP3 and M4A are not offered, and edits of such files
+are saved as OGG.
+
+**Compress** lowers the bitrate; WAV, AIFF and FLAC become MP3. **Trim** keeps one part and
+can fade it in and out. **Volume** normalises each file to just below the maximum, or
+changes it by a number of decibels, and can mix stereo to mono. **Metadata** takes out
+tags, covers and what recorders add, without touching the sound.
+
+</details>
+
 ## Install
 
 **Requirements:** Windows 10 or 11, 64-bit, with the Microsoft Edge WebView2 Runtime.
@@ -190,9 +238,10 @@ is missing.
 - **Portable** (`dropwheel.exe`), for running from any folder or a USB stick without
   installing.
 
-There is no published release yet. Every CI run builds all three and attaches them to
-the run as the `dropwheel-windows-x64` artifact (see the Actions tab), or you can build
-them yourself as described below.
+Published versions are on the
+[Releases page](https://github.com/Mohamed0Hussein/dropwheel/releases). Every CI run also
+builds all three and attaches them to the run as the `dropwheel-windows-x64` artifact (see
+the Actions tab), or you can build them yourself as described below.
 
 > [!NOTE]
 > The builds are not code-signed yet, so Windows SmartScreen may warn before the first
@@ -221,6 +270,9 @@ simple ones, such as converting, start straight away.
 - **Notify when done**: a Windows notification with **Open** and **Show in Explorer**.
   The buttons keep working from the notification centre, even after Dropwheel has quit.
 - **Show the shelf**: the same as the tray menu's Show/Hide.
+- **Check for updates**: once a day, on unless you turn it off. When there is a new version
+  you get a notification, and **Install and restart** here downloads and installs it. The
+  portable exe and the MSI cannot replace themselves, so they link to the download page.
 
 <details>
 <summary><b>Keyboard shortcuts</b></summary>
@@ -237,21 +289,28 @@ simple ones, such as converting, start straight away.
 | Annotate | Enter / Shift+Enter | Finish the text / start a new line |
 | Redact (PDF) | Page Up / Page Down | Previous / next page |
 | Crop | Arrow keys (with Shift: ×10) | Nudge the crop frame |
+| Trim | Arrow keys (with Shift: ×10) | Move the selected handle by 0.1 seconds |
 | Dialogs, Settings | Esc | Close |
 
 </details>
 
 ## Privacy and safety
 
-- **Nothing leaves your PC.** There are no uploads, accounts or telemetry, and the app
-  contains no networking code. PDF support and the fonts are built in.
+- **Your files never leave your PC.** There are no uploads, accounts or telemetry. PDF
+  support and the fonts are built in.
+- **The only connection is the update check.** Once a day, Dropwheel asks GitHub for the
+  latest version number. GitHub sees your IP address, as with any download, and nothing
+  about you or your files is sent. Turn it off under Settings → Check for updates.
+- **Updates are signed.** A download is installed only if its signature matches the key
+  built into your copy and names the version that was announced.
 - **Originals stay untouched.** Every action writes a new file, and existing files are
   never replaced.
 - **Redaction is permanent.** Boxes are burned into the pixels, and redacted copies carry
   none of the original's metadata. PDF pages are flattened to images, so hidden text
   cannot be copied out.
 - **Links are locked down.** The notification buttons use a `dropwheel:` link that can
-  only show a file in Explorer or open a file Dropwheel itself created, so a web page
+  only show a file in Explorer, open a file Dropwheel itself created, or open Settings, so
+  a web page
   cannot use it to open anything else.
 
 <details>
@@ -334,6 +393,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 python scripts/make-notices.py --check
+python scripts/release-files.py --self-test
 cd ui
 npm run typecheck
 npm test
@@ -343,15 +403,50 @@ CI runs all of these on Windows for every push, then builds the installers and t
 portable exe ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). After changing
 dependencies, run `python scripts/make-notices.py` to refresh the licence notices.
 
+### Publishing a release
+
+1. Set the new version under `[workspace.package]` in `Cargo.toml`, run `cargo check` so
+   that `Cargo.lock` follows, and commit both.
+2. Push a tag named after it, such as `v0.2.0`, or start the **Release** workflow from the
+   Actions tab, which makes the tag itself.
+
+[`release.yml`](.github/workflows/release.yml) then runs every check, builds the installer,
+the MSI and the portable exe, and publishes them on GitHub Releases with their checksums
+and generated notes. Versions such as `0.2.0-beta.1` become pre-releases, which installed
+copies are not offered.
+
+**In-app updates need a signing key**, made once:
+
+```powershell
+cd ui
+npx tauri signer generate -w "$HOME\dropwheel.key"
+```
+
+In the repository's Settings → Secrets and variables → Actions, add:
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Secret | `TAURI_SIGNING_PRIVATE_KEY` | The contents of `dropwheel.key` |
+| Secret | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The password you gave it |
+| Variable | `TAURI_UPDATER_PUBKEY` | The contents of `dropwheel.key.pub` |
+
+> [!IMPORTANT]
+> Keep a backup of the key and its password, and never commit them. Installed copies only
+> accept updates signed with this key, so if it is lost they have to be reinstalled by hand.
+
+Without the key, releases are still published, but the copies they contain never check for
+updates. Copies you build yourself do not either.
+
 ## Architecture
 
 ```
 dropwheel/
 ├─ crates/core/     All file processing, in plain Rust: no UI, fully unit tested
 ├─ crates/wic/      Windows Imaging Component bindings for HEIC and AVIF
+├─ crates/mf/       Windows Media Foundation bindings for writing MP3 and M4A
 ├─ src-tauri/       The desktop app: tray, windows, jobs, settings, notifications
 ├─ ui/              The interface: TypeScript and Vite, one page per window
-├─ scripts/         PDFium download, icon generator, notices, Linux cross-build
+├─ scripts/         PDFium download, icon generator, notices, release files, Linux cross-build
 ├─ docs/images/     Screenshots for this README
 ├─ DECISIONS.md     Why things are built the way they are
 └─ THIRD-PARTY-NOTICES.txt
@@ -378,8 +473,14 @@ pub trait Action: Send + Sync {
 | Images | `image`, `jpeg-encoder`, libwebp, `ravif`, and Windows codecs for HEIC and AVIF |
 | PDF | PDFium (reading and rendering), `krilla` (writing), `lopdf` (editing) |
 | Word | `zip` and `quick-xml`, with a small document model shared with PDF and TXT |
+| Sound | `symphonia` (reading), `ropus`, `vorbis_rs`, `flac-codec` and `hound` (writing), Windows' encoders for MP3 and M4A, `lofty` for tags |
 | Text and drawing | `rustybuzz`, `unicode-bidi` and `tiny-skia`, with bundled fonts |
 | Windows integration | The `windows` crate: notifications, registry, Explorer |
+| Updates | `tauri-plugin-updater` and GitHub Releases |
+
+If a window's own code fails, an error boundary
+([`ui/src/lib/boundary.ts`](ui/src/lib/boundary.ts)) offers to reload it instead of leaving
+it blank, and the error goes to the log file. A job that crashes costs one file, not the app.
 
 [DECISIONS.md](DECISIONS.md) records the reasoning behind each choice.
 
@@ -396,10 +497,17 @@ pub trait Action: Send + Sync {
 - **HEIC and AVIF** need Microsoft's free Store extensions to open, and saving as HEIC
   needs the paid HEVC extension.
 
+- **MP3 and M4A** need Windows' encoders to write, which "N" editions lack.
+
 <details>
 <summary><b>All known limitations</b></summary>
 
 <br>
+
+- Sound with more than two channels is mixed to stereo. HE-AAC, WMA and protected files
+  are not supported, and files cannot be joined.
+- Trimming or changing the volume of an MP3, M4A, OGG or OPUS file encodes it again, at the
+  next bitrate up from the original's.
 
 - Conversions and edits keep the colour profile but not EXIF data, since the orientation
   is applied to the pixels. Use Metadata to strip data deliberately.
@@ -439,9 +547,11 @@ Dropwheel stands on excellent open-source work:
 - [Noto Sans](https://fonts.google.com/noto) © The Noto Project Authors and
   [IBM Plex Sans Arabic](https://github.com/IBM/plex) © IBM Corp., both under the SIL
   Open Font License 1.1.
+- [libogg, libvorbis](https://xiph.org) and the Opus reference code © Xiph.Org Foundation and
+  contributors (BSD).
 - [Tauri](https://tauri.app) and hundreds of Rust crates under MIT, Apache-2.0, BSD and
-  similar licences. A few that Tauri uses (`cssparser`, `selectors`, `dtoa-short`,
-  `option-ext`) are under the Mozilla Public License 2.0, unchanged from crates.io.
+  similar licences. `symphonia` and a few that Tauri uses (`cssparser`, `selectors`,
+  `dtoa-short`, `option-ext`) are under the Mozilla Public License 2.0, unchanged from crates.io.
 
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) holds every licence text and copyright
 notice; the app shows it under Settings → Third-party licences.
