@@ -172,8 +172,10 @@ fn sniff_iso_bmff(head: &[u8]) -> Option<FileKind> {
     let ftyp = head.get(8..size.min(head.len()))?;
     let major = ftyp.get(0..4)?;
     // Skip the 4-byte minor version to reach the compatible brands.
-    let compatible = ftyp.get(8..).unwrap_or_default().chunks_exact(4);
-    let brands: Vec<&[u8]> = std::iter::once(major).chain(compatible).collect();
+    let (compatible, _) = ftyp.get(8..).unwrap_or_default().as_chunks::<4>();
+    let brands: Vec<&[u8]> = std::iter::once(major)
+        .chain(compatible.iter().map(<[u8; 4]>::as_slice))
+        .collect();
 
     let has = |names: &[&[u8; 4]]| brands.iter().any(|b| names.iter().any(|n| b == n));
     if has(&[b"avif", b"avis"]) {
