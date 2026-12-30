@@ -184,6 +184,11 @@ fn try_silence(format: Format) -> Result<Vec<u8>> {
     encoder.finish()
 }
 
+pub static DEBUG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+fn dbg(bit: u32) -> bool {
+    DEBUG.load(std::sync::atomic::Ordering::SeqCst) & bit != 0
+}
+
 /// Frames handed to Windows at a time.
 const BLOCK: usize = 8192;
 
@@ -221,8 +226,13 @@ impl Encoder {
                     Format::M4a => MFTranscodeContainerType_MPEG4,
                 },
             )?;
+            let url: Vec<u16> = std::env::temp_dir().join(format!("dw{}.m4a", DEBUG.load(std::sync::atomic::Ordering::SeqCst))).to_string_lossy().encode_utf16().chain([0]).collect();
             let writer: IMFSinkWriter = make(|out| {
-                (api.create_sink_writer)(PCWSTR::null(), target.as_raw(), attributes.as_raw(), out)
+                if dbg(1) {
+                    (api.create_sink_writer)(PCWSTR(url.as_ptr()), std::ptr::null_mut(), attributes.as_raw(), out)
+                } else {
+                    (api.create_sink_writer)(PCWSTR::null(), target.as_raw(), attributes.as_raw(), out)
+                }
             })?;
 
             eprintln!("stage: sink writer made");
@@ -339,6 +349,9 @@ fn audio_type(api: &Api, subtype: &GUID, rate: u32, channels: u32) -> Result<IMF
 
 /// AAC-LC. The encoder takes exactly these four bitrates.
 fn aac_type(api: &Api, rate: u32, channels: u32, kbps: u32) -> Result<IMFMediaType> {
+    if dbg(4) {
+        return listed(api, &MFAudioFormat_AAC, rate, channels, kbps);
+    }
     let kbps = [96, 128, 160, 192]
         .into_iter()
         .min_by_key(|k: &u32| k.abs_diff(kbps))
@@ -348,7 +361,9 @@ fn aac_type(api: &Api, rate: u32, channels: u32, kbps: u32) -> Result<IMFMediaTy
     unsafe {
         media.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, kbps * 1000 / 8)?;
         // AAC profile, level 2: enough for stereo at 48 kHz.
-        media.SetUINT32(&MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)?;
+        if !dbg(2) {
+            media.SetUINT32(&MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)?;
+        }
     }
     Ok(media)
 }
@@ -356,12 +371,22 @@ fn aac_type(api: &Api, rate: u32, channels: u32, kbps: u32) -> Result<IMFMediaTy
 /// The MP3 encoder describes its output with data only it can fill in, so choose from the
 /// types it lists.
 fn mp3_type(api: &Api, rate: u32, channels: u32, kbps: u32) -> Result<IMFMediaType> {
+    listed(api, &MFAudioFormat_MP3, rate, channels, kbps)
+}
+
+fn listed(
+    api: &Api,
+    subtype: &GUID,
+    rate: u32,
+    channels: u32,
+    kbps: u32,
+) -> Result<IMFMediaType> {
     // SAFETY: called as the Windows SDK declares it; the rest are attribute getters on
     // live interfaces.
     unsafe {
         let types: IMFCollection = make(|out| {
             (api.output_types)(
-                &MFAudioFormat_MP3,
+                subtype,
                 MFT_ENUM_FLAG_ALL.0 as u32,
                 std::ptr::null_mut(),
                 out,
@@ -389,6 +414,16 @@ fn mp3_type(api: &Api, rate: u32, channels: u32, kbps: u32) -> Result<IMFMediaTy
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matrix() {
+        for bits in 0..8 {
+            DEBUG.store(bits, std::sync::atomic::Ordering::SeqCst);
+            let r = std::thread::spawn(|| try_silence(Format::M4a).map(|b| b.len())).join();
+            eprintln!("cannot be matrix {bits}: {r:?}");
+        }
+        DEBUG.store(0, std::sync::atomic::Ordering::SeqCst);
+    }
 
     #[test]
     fn encodes_when_media_foundation_is_there() {
