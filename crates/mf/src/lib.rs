@@ -9,23 +9,21 @@
 #![cfg(windows)]
 
 use std::ffi::c_void;
+use std::io::Write;
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{HGLOBAL, HMODULE};
+use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Media::MediaFoundation::{
     IMFAttributes, IMFByteStream, IMFCollection, IMFMediaBuffer, IMFMediaType, IMFSample,
-    IMFSinkWriter, MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
+    IMFSinkWriter, MF_ACCESSMODE_READWRITE, MF_FILEFLAGS_NONE,
+    MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
     MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_BLOCK_ALIGNMENT, MF_MT_AUDIO_NUM_CHANNELS,
-    MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_TRANSCODE_CONTAINERTYPE,
-    MF_VERSION, MFAudioFormat_AAC, MFAudioFormat_MP3, MFAudioFormat_PCM, MFMediaType_Audio,
-    MFSTARTUP_LITE, MFT_ENUM_FLAG_ALL, MFTranscodeContainerType_MP3,
-    MFTranscodeContainerType_MPEG4,
+    MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_OPENMODE_DELETE_IF_EXIST,
+    MF_TRANSCODE_CONTAINERTYPE, MF_VERSION, MFAudioFormat_AAC, MFAudioFormat_MP3,
+    MFAudioFormat_PCM, MFMediaType_Audio, MFSTARTUP_LITE, MFT_ENUM_FLAG_ALL,
+    MFTranscodeContainerType_MP3, MFTranscodeContainerType_MPEG4,
 };
-use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
-use windows::Win32::System::Com::{
-    COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize, IStream, STATFLAG_NONAME, STATSTG,
-    STREAM_SEEK_SET,
-};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
@@ -79,7 +77,7 @@ struct Api {
     create_media_type: unsafe extern "system" fn(Out) -> HRESULT,
     create_sample: unsafe extern "system" fn(Out) -> HRESULT,
     create_memory_buffer: unsafe extern "system" fn(u32, Out) -> HRESULT,
-    create_byte_stream: unsafe extern "system" fn(*mut c_void, Out) -> HRESULT,
+    create_temp_file: unsafe extern "system" fn(i32, i32, i32, Out) -> HRESULT,
     create_sink_writer: unsafe extern "system" fn(PCWSTR, *mut c_void, *mut c_void, Out) -> HRESULT,
     output_types: unsafe extern "system" fn(*const GUID, u32, *mut c_void, Out) -> HRESULT,
 }
@@ -114,7 +112,7 @@ fn api() -> Result<&'static Api> {
                 create_media_type: address(platform, s!("MFCreateMediaType"))?,
                 create_sample: address(platform, s!("MFCreateSample"))?,
                 create_memory_buffer: address(platform, s!("MFCreateMemoryBuffer"))?,
-                create_byte_stream: address(platform, s!("MFCreateMFByteStreamOnStream"))?,
+                create_temp_file: address(platform, s!("MFCreateTempFile"))?,
                 create_sink_writer: address(read_write, s!("MFCreateSinkWriterFromURL"))?,
                 output_types: address(transcode, s!("MFTranscodeGetAudioOutputAvailableTypes"))?,
             };
@@ -181,21 +179,19 @@ pub fn can_encode(format: Format) -> bool {
 fn try_silence(format: Format) -> Result<Vec<u8>> {
     let mut encoder = Encoder::new(format, 44_100, 2, 128)?;
     encoder.write(&[0; 8820])?;
-    encoder.finish()
-}
-
-pub static DEBUG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-fn dbg(bit: u32) -> bool {
-    DEBUG.load(std::sync::atomic::Ordering::SeqCst) & bit != 0
+    let mut bytes = Vec::new();
+    encoder.finish(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// Frames handed to Windows at a time.
 const BLOCK: usize = 8192;
 
-/// Encodes 16-bit sound into memory.
+/// Encodes 16-bit sound into a temporary file that Windows deletes by itself. The MP4
+/// writer does not accept a stream in memory.
 pub struct Encoder {
     writer: IMFSinkWriter,
-    bytes: IStream,
+    bytes: IMFByteStream,
     api: &'static Api,
     stream: u32,
     rate: u32,
@@ -216,8 +212,14 @@ impl Encoder {
         // SAFETY: the functions are called as the Windows SDK declares them, with live
         // interfaces, and the methods have no further preconditions.
         unsafe {
-            let bytes = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
-            let target: IMFByteStream = make(|out| (api.create_byte_stream)(bytes.as_raw(), out))?;
+            let bytes: IMFByteStream = make(|out| {
+                (api.create_temp_file)(
+                    MF_ACCESSMODE_READWRITE.0,
+                    MF_OPENMODE_DELETE_IF_EXIST.0,
+                    MF_FILEFLAGS_NONE.0,
+                    out,
+                )
+            })?;
             let attributes: IMFAttributes = make(|out| (api.create_attributes)(out, 1))?;
             attributes.SetGUID(
                 &MF_TRANSCODE_CONTAINERTYPE,
@@ -226,30 +228,20 @@ impl Encoder {
                     Format::M4a => MFTranscodeContainerType_MPEG4,
                 },
             )?;
-            let url: Vec<u16> = std::env::temp_dir().join(format!("dw{}.m4a", DEBUG.load(std::sync::atomic::Ordering::SeqCst))).to_string_lossy().encode_utf16().chain([0]).collect();
             let writer: IMFSinkWriter = make(|out| {
-                if dbg(1) {
-                    (api.create_sink_writer)(PCWSTR(url.as_ptr()), std::ptr::null_mut(), attributes.as_raw(), out)
-                } else {
-                    (api.create_sink_writer)(PCWSTR::null(), target.as_raw(), attributes.as_raw(), out)
-                }
+                (api.create_sink_writer)(PCWSTR::null(), bytes.as_raw(), attributes.as_raw(), out)
             })?;
 
-            eprintln!("stage: sink writer made");
             let output = match format {
                 Format::Mp3 => mp3_type(api, rate, channels, kbps)?,
                 Format::M4a => aac_type(api, rate, channels, kbps)?,
             };
-            eprintln!("stage: output type made");
             let stream = writer.AddStream(&output)?;
-            eprintln!("stage: stream added");
             let input = audio_type(api, &MFAudioFormat_PCM, rate, channels)?;
             input.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, channels * 2)?;
             input.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, rate * channels * 2)?;
             writer.SetInputMediaType(stream, &input, None)?;
-            eprintln!("stage: input type set");
             writer.BeginWriting()?;
-            eprintln!("stage: writing begun");
             Ok(Encoder {
                 writer,
                 bytes,
@@ -301,36 +293,32 @@ impl Encoder {
         Ok(())
     }
 
-    /// Finishes the file and returns it.
-    pub fn finish(mut self) -> Result<Vec<u8>> {
+    /// Finishes the file and writes it to `out`.
+    pub fn finish(mut self, out: &mut impl Write) -> Result<()> {
         let rest = std::mem::take(&mut self.waiting);
         if !rest.is_empty() {
             self.send(&rest)?;
         }
         // SAFETY: the stream is live, and each read gets a buffer of the length it is told.
         unsafe {
-            eprintln!("stage: samples written");
             self.writer.Finalize()?;
-            eprintln!("stage: finalized");
-            let mut stat = STATSTG::default();
-            self.bytes.Stat(&mut stat, STATFLAG_NONAME)?;
-            self.bytes.Seek(0, STREAM_SEEK_SET, None)?;
-            let mut out = vec![0u8; stat.cbSize as usize];
-            let mut filled = 0;
-            while filled < out.len() {
-                let part = &mut out[filled..];
-                let want = part.len().min(1 << 20) as u32;
+            let mut left = self.bytes.GetLength()?;
+            self.bytes.SetCurrentPosition(0)?;
+            let mut part = vec![0u8; 1 << 16];
+            while left > 0 {
                 let mut got = 0;
-                self.bytes
-                    .Read(part.as_mut_ptr().cast(), want, Some(&mut got))
-                    .ok()?;
+                self.bytes.Read(&mut part, &mut got)?;
                 if got == 0 {
                     return Err(missing("the encoded sound could not be read back"));
                 }
-                filled += got as usize;
+                out.write_all(&part[..got as usize]).map_err(|e| Error {
+                    code: e.raw_os_error().unwrap_or(0),
+                    message: e.to_string(),
+                })?;
+                left = left.saturating_sub(u64::from(got));
             }
-            Ok(out)
         }
+        Ok(())
     }
 }
 
@@ -349,9 +337,6 @@ fn audio_type(api: &Api, subtype: &GUID, rate: u32, channels: u32) -> Result<IMF
 
 /// AAC-LC. The encoder takes exactly these four bitrates.
 fn aac_type(api: &Api, rate: u32, channels: u32, kbps: u32) -> Result<IMFMediaType> {
-    if dbg(4) {
-        return listed(api, &MFAudioFormat_AAC, rate, channels, kbps);
-    }
     let kbps = [96, 128, 160, 192]
         .into_iter()
         .min_by_key(|k: &u32| k.abs_diff(kbps))
@@ -361,9 +346,7 @@ fn aac_type(api: &Api, rate: u32, channels: u32, kbps: u32) -> Result<IMFMediaTy
     unsafe {
         media.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, kbps * 1000 / 8)?;
         // AAC profile, level 2: enough for stereo at 48 kHz.
-        if !dbg(2) {
-            media.SetUINT32(&MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)?;
-        }
+        media.SetUINT32(&MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29)?;
     }
     Ok(media)
 }
@@ -371,22 +354,12 @@ fn aac_type(api: &Api, rate: u32, channels: u32, kbps: u32) -> Result<IMFMediaTy
 /// The MP3 encoder describes its output with data only it can fill in, so choose from the
 /// types it lists.
 fn mp3_type(api: &Api, rate: u32, channels: u32, kbps: u32) -> Result<IMFMediaType> {
-    listed(api, &MFAudioFormat_MP3, rate, channels, kbps)
-}
-
-fn listed(
-    api: &Api,
-    subtype: &GUID,
-    rate: u32,
-    channels: u32,
-    kbps: u32,
-) -> Result<IMFMediaType> {
     // SAFETY: called as the Windows SDK declares it; the rest are attribute getters on
     // live interfaces.
     unsafe {
         let types: IMFCollection = make(|out| {
             (api.output_types)(
-                subtype,
+                &MFAudioFormat_MP3,
                 MFT_ENUM_FLAG_ALL.0 as u32,
                 std::ptr::null_mut(),
                 out,
@@ -416,16 +389,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn matrix() {
-        for bits in 0..8 {
-            DEBUG.store(bits, std::sync::atomic::Ordering::SeqCst);
-            let r = std::thread::spawn(|| try_silence(Format::M4a).map(|b| b.len())).join();
-            eprintln!("cannot be matrix {bits}: {r:?}");
-        }
-        DEBUG.store(0, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    #[test]
     fn encodes_when_media_foundation_is_there() {
         for (format, signature) in [(Format::Mp3, None), (Format::M4a, Some(b"ftyp"))] {
             if !can_encode(format) {
@@ -441,7 +404,8 @@ mod tests {
                 for _ in 0..50 {
                     e.write(&vec![0; 1000 * channels as usize]).expect("write");
                 }
-                let bytes = e.finish().expect("finish");
+                let mut bytes = Vec::new();
+                e.finish(&mut bytes).expect("finish");
                 assert!(bytes.len() > 1000);
                 if let Some(signature) = signature {
                     assert_eq!(&bytes[4..8], signature);

@@ -12,6 +12,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - shell: powershell
         run: Install-WindowsFeature Server-Media-Foundation
-      - run: cargo test -p dropwheel-mf -- --nocapture --test-threads=1 matrix
+      - run: cargo test -p dropwheel-mf -p dropwheel-core --lib --test audio --no-fail-fast
         env:
           DROPWHEEL_REQUIRE_MF: "1"

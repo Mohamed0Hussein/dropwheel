@@ -594,7 +594,8 @@ Choices made while building Dropwheel, with the reason for each. Newest phase la
 
 ### Sound behaviour
 
-- **Everything streams**, except that Windows encodes into memory. Normalising and fading
+- **Everything streams.** Windows encodes into a temporary file that deletes itself, since
+  its MP4 writer refuses a stream in memory. Normalising and fading
   out need to know the peak or the end first, so they decode the file twice.
 - **Lossless stays lossless.** 16-bit WAV to FLAC and back is exact, which a test checks.
 - **Compress picks from a ladder of bitrates**, 32 to 320 kbps, since encoders accept only

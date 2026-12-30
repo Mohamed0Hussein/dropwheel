@@ -229,10 +229,7 @@ impl Encoder<'_> {
                 .map_err(|e| e.to_string()),
             Encoder::Opus(out) => out.finish(),
             #[cfg(windows)]
-            Encoder::Windows { out, file, .. } => {
-                let bytes = out.finish().map_err(|e| e.to_string())?;
-                file.write_all(&bytes).map_err(|e| e.to_string())
-            }
+            Encoder::Windows { out, file, .. } => out.finish(file).map_err(|e| e.to_string()),
         }
     }
 }
