@@ -51,6 +51,8 @@ pub enum Params {
     Annotate(Annotate),
     Redact(Redact),
     Background(Background),
+    Trim(Trim),
+    Volume(Volume),
 }
 
 /// How hard to compress.
@@ -155,6 +157,30 @@ pub struct Region {
 pub struct Background {
     /// RGB.
     pub color: [u8; 3],
+}
+
+/// The part of a sound to keep, in seconds. Applied to a shorter file of a batch, `end`
+/// stops at the end of that file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Trim {
+    pub start: f64,
+    /// `None` keeps everything after `start`.
+    pub end: Option<f64>,
+    /// Seconds over which the kept part rises from and falls back to silence.
+    pub fade_in: f64,
+    pub fade_out: f64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Volume {
+    /// Decibels to add; ignored when normalising.
+    pub gain_db: f32,
+    /// Bring the loudest moment of each file to the same level, just below the maximum.
+    pub normalize: bool,
+    /// Mix down to one channel.
+    pub mono: bool,
 }
 
 type ProgressFn = dyn Fn(f32) + Send + Sync;
@@ -318,6 +344,23 @@ mod tests {
                     width: 0.3,
                     height: 0.4
                 }]
+            })
+        );
+        assert_eq!(
+            parse(r#"{"type":"trim","start":1.5,"end":4,"fadeOut":0.5}"#),
+            Params::Trim(Trim {
+                start: 1.5,
+                end: Some(4.0),
+                fade_in: 0.0,
+                fade_out: 0.5
+            })
+        );
+        assert_eq!(
+            parse(r#"{"type":"volume","gainDb":-6,"mono":true}"#),
+            Params::Volume(Volume {
+                gain_db: -6.0,
+                normalize: false,
+                mono: true
             })
         );
         assert!(serde_json::from_str::<Params>(r#"{"type":"edit","brightness":300}"#).is_err());

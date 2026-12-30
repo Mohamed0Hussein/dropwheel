@@ -51,10 +51,17 @@ jobs:
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      # Windows Server leaves out the encoders MP3 and M4A files need; every other
+      # Windows but the "N" editions has them.
+      - name: Install Media Foundation
+        shell: powershell
+        run: Install-WindowsFeature Server-Media-Foundation
+
       - name: Tests
         run: cargo test --workspace --locked
         env:
           DROPWHEEL_REQUIRE_PDFIUM: "1"
+          DROPWHEEL_REQUIRE_MF: "1"
 
       - name: Third-party notices are up to date
         run: python scripts/make-notices.py --check

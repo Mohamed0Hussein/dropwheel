@@ -64,6 +64,7 @@ fn run() -> anyhow::Result<()> {
             commands::dialog_info,
             commands::image_info,
             commands::image_preview,
+            commands::sound_info,
             commands::estimate_compress,
             commands::read_metadata,
             commands::dialog_run,

@@ -8,16 +8,19 @@ use std::time::Instant;
 
 use dropwheel_core::{
     Annotate, Background, Compress, Crop, Edit, FileKind, Options, Params, Redact, Region, Shape,
-    actions, imaging,
+    Trim, Volume, actions, imaging,
 };
 
-const BROKEN: [&str; 6] = [
+const BROKEN: [&str; 9] = [
     "truncated.jpg",
     "truncated.png",
     "garbage.webp",
     "garbage.gif",
     "bomb.png",
     "empty.jpg",
+    "truncated.mp3",
+    "garbage.flac",
+    "garbage.wav",
 ];
 
 fn params_for(id: &str) -> Params {
@@ -57,6 +60,11 @@ fn params_for(id: &str) -> Params {
                 height: 0.2,
             }],
         }),
+        "trim" => Params::Trim(Trim {
+            end: Some(0.2),
+            ..Trim::default()
+        }),
+        "volume" => Params::Volume(Volume::default()),
         _ => Params::None,
     }
 }

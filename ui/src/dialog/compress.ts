@@ -2,12 +2,26 @@ import { h } from "../lib/dom";
 import { fileName, formatBytes, formatChange } from "../lib/format";
 import { estimateCompress, type Compress, type JobFinished } from "../lib/ipc";
 import type { PanelFactory } from "./types";
-import { hint, section, segmented, showPreview, slider, unavailable } from "./widgets";
+import { showSound } from "./sound";
+import { hint, section, segmented, showPreview, slider } from "./widgets";
+
+const LOSSLESS_SOUND =
+  "This format keeps every detail, so the result is saved as MP3, or as OGG where Windows has no MP3 encoder. Below 64 kbps it is mixed to mono.";
+const LOSSY_SOUND =
+  "Lowers the bitrate. A file that already has a low one may not get smaller. Below 64 kbps it is mixed to mono.";
 
 const HINTS: Partial<Record<string, string>> = {
   png: "PNG is lossless. Below 90%, colours are reduced to a palette, which may show banding in photos.",
   tiff: "TIFF stays lossless. Choose a target size to make it smaller: the picture is scaled down to fit.",
   avif: "AVIF takes a while to encode, especially for large pictures.",
+  wav: LOSSLESS_SOUND,
+  aiff: LOSSLESS_SOUND,
+  flac: LOSSLESS_SOUND,
+  mp3: LOSSY_SOUND,
+  aac: LOSSY_SOUND,
+  m4a: LOSSY_SOUND,
+  ogg: LOSSY_SOUND,
+  opus: LOSSY_SOUND,
   pdf: "Pictures in the PDF are recompressed, and below 90% large ones are scaled down. Text and drawings stay sharp.",
 };
 
@@ -15,9 +29,12 @@ const HINTS: Partial<Record<string, string>> = {
 const ESTIMATE_DELAY_MS = 180;
 
 export const compressPanel: PanelFactory = (ctx) => {
-  if (!ctx.image) return unavailable(ctx, "This file cannot be previewed yet.");
-  showPreview(ctx);
-  const original = ctx.image.bytes;
+  const source = ctx.image ?? ctx.sound;
+  // The shell has said why on the stage.
+  if (!source) return { params: () => null, applyLabel: "Compress" };
+  if (ctx.sound) showSound(ctx, ctx.sound);
+  else showPreview(ctx);
+  const original = source.bytes;
   let mode: Compress["mode"] = "quality";
   let percent = 70;
   /** Target as a share of the original size, in percent. */
@@ -54,6 +71,7 @@ export const compressPanel: PanelFactory = (ctx) => {
         let text = `≈ ${formatBytes(estimate.bytes)} (${formatChange(original, estimate.bytes)})`;
         if (estimate.scale < 0.999) text += `, scaled to ${Math.round(estimate.scale * 100)}%`;
         if (mode === "size" && estimate.percent > 0) text += ` at ${estimate.percent}% quality`;
+        if (estimate.kbps) text += `, ${estimate.kbps} kbps`;
         estimateLine.textContent = text;
       } catch (err) {
         if (ticket === asked) estimateLine.textContent = String(err);
@@ -88,7 +106,7 @@ export const compressPanel: PanelFactory = (ctx) => {
     },
   );
 
-  const formatHint = HINTS[ctx.image.kind];
+  const formatHint = HINTS[ctx.info.files[0]?.kind ?? "unknown"];
   ctx.panel.replaceChildren(
     section("Compress by", modes, quality.element, size.element, formatHint ? hint(formatHint) : null),
     section(

@@ -42,6 +42,14 @@ export type FileKind =
   | "pdf"
   | "docx"
   | "txt"
+  | "mp3"
+  | "m4a"
+  | "aac"
+  | "wav"
+  | "aiff"
+  | "flac"
+  | "ogg"
+  | "opus"
   | "unknown";
 
 export interface DroppedFile {
@@ -132,6 +140,20 @@ export interface Region {
   height: number;
 }
 
+/** Times in seconds. An `end` of `null` keeps everything after `start`. */
+export interface Trim {
+  start: number;
+  end: number | null;
+  fadeIn: number;
+  fadeOut: number;
+}
+
+export interface Volume {
+  gainDb: number;
+  normalize: boolean;
+  mono: boolean;
+}
+
 /** Mirrors `Params` in crates/core/src/action.rs. */
 export type Params =
   | { type: "none" }
@@ -140,7 +162,9 @@ export type Params =
   | ({ type: "edit" } & Edit)
   | { type: "annotate"; shapes: Shape[]; refWidth: number; refHeight: number }
   | { type: "redact"; regions: Region[] }
-  | { type: "background"; color: Rgb };
+  | { type: "background"; color: Rgb }
+  | ({ type: "trim" } & Trim)
+  | ({ type: "volume" } & Volume);
 
 export interface DialogInfo {
   action: MenuAction;
@@ -163,9 +187,24 @@ export interface ImageInfo {
   previewMime: string;
 }
 
+export interface SoundInfo {
+  seconds: number;
+  rate: number;
+  channels: number;
+  kbps: number | null;
+  /** Loudest sample, from 0 to 1. */
+  peak: number;
+  /** Loudest sample of each of a few hundred equal stretches. */
+  waveform: number[];
+  kindLabel: string;
+  bytes: number;
+  /** Set when the WebView can play the file itself. */
+  playPath: string | null;
+}
+
 export interface Estimate {
   original: number;
-  estimate: { bytes: number; percent: number; scale: number };
+  estimate: { bytes: number; percent: number; scale: number; kbps: number | null };
 }
 
 export interface MetadataField {
@@ -194,6 +233,7 @@ export const openDialog = (dropId: number, actionId: string) =>
 export const dialogInfo = () => invoke<DialogInfo>("dialog_info");
 export const imageInfo = (index: number, page = 0) => invoke<ImageInfo>("image_info", { index, page });
 export const imagePreview = (index: number, page = 0) => invoke<ArrayBuffer>("image_preview", { index, page });
+export const soundInfo = (index: number) => invoke<SoundInfo>("sound_info", { index });
 export const estimateCompress = (target: Compress) => invoke<Estimate>("estimate_compress", { target });
 export const readMetadata = (index: number) => invoke<MetadataField[]>("read_metadata", { index });
 export const dialogRun = (params: Params) => invoke<number>("dialog_run", { params });

@@ -22,6 +22,14 @@ pub enum FileKind {
     Pdf,
     Docx,
     Txt,
+    Mp3,
+    M4a,
+    Aac,
+    Wav,
+    Aiff,
+    Flac,
+    Ogg,
+    Opus,
     Unknown,
 }
 
@@ -56,7 +64,8 @@ impl FileKind {
             Some(Sniffed::Zip) => FileKind::Unknown,
             Some(Sniffed::Kind(kind)) => kind,
             None if is_text_extension(&ext) && looks_like_text(head) => FileKind::Txt,
-            None => FileKind::Unknown,
+            // MP3 and AAC frames have only a weak signature, so the extension has a say.
+            None => sniff_frames(head, &ext).unwrap_or(FileKind::Unknown),
         }
     }
 
@@ -76,6 +85,18 @@ impl FileKind {
             && head.get(8..12) == Some(b"WEBP".as_slice())
         {
             return kind(FileKind::Webp);
+        }
+        if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WAVE".as_slice()) {
+            return kind(FileKind::Wav);
+        }
+        if head.starts_with(b"FORM") && matches!(head.get(8..12), Some(b"AIFF") | Some(b"AIFC")) {
+            return kind(FileKind::Aiff);
+        }
+        if head.starts_with(b"fLaC") {
+            return kind(FileKind::Flac);
+        }
+        if head.starts_with(b"OggS") {
+            return sniff_ogg(head).map(Sniffed::Kind);
         }
         // "BM" alone is too weak; also require the reserved header fields to be zero.
         if head.starts_with(b"BM") && head.get(6..10) == Some([0u8; 4].as_slice()) {
@@ -118,6 +139,20 @@ impl FileKind {
         )
     }
 
+    pub fn is_audio(self) -> bool {
+        matches!(
+            self,
+            FileKind::Mp3
+                | FileKind::M4a
+                | FileKind::Aac
+                | FileKind::Wav
+                | FileKind::Aiff
+                | FileKind::Flac
+                | FileKind::Ogg
+                | FileKind::Opus
+        )
+    }
+
     /// The extension used when writing this kind, without the dot.
     pub fn extension(self) -> &'static str {
         match self {
@@ -133,6 +168,14 @@ impl FileKind {
             FileKind::Pdf => "pdf",
             FileKind::Docx => "docx",
             FileKind::Txt => "txt",
+            FileKind::Mp3 => "mp3",
+            FileKind::M4a => "m4a",
+            FileKind::Aac => "aac",
+            FileKind::Wav => "wav",
+            FileKind::Aiff => "aiff",
+            FileKind::Flac => "flac",
+            FileKind::Ogg => "ogg",
+            FileKind::Opus => "opus",
             FileKind::Unknown => "bin",
         }
     }
@@ -152,6 +195,14 @@ impl FileKind {
             FileKind::Pdf => "PDF",
             FileKind::Docx => "DOCX",
             FileKind::Txt => "TXT",
+            FileKind::Mp3 => "MP3",
+            FileKind::M4a => "M4A",
+            FileKind::Aac => "AAC",
+            FileKind::Wav => "WAV",
+            FileKind::Aiff => "AIFF",
+            FileKind::Flac => "FLAC",
+            FileKind::Ogg => "OGG",
+            FileKind::Opus => "OPUS",
             FileKind::Unknown => "unknown",
         }
     }
@@ -184,8 +235,48 @@ fn sniff_iso_bmff(head: &[u8]) -> Option<FileKind> {
         b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1",
     ]) {
         Some(FileKind::Heic)
+    } else if matches!(major, b"M4A " | b"M4B ") {
+        Some(FileKind::M4a)
     } else {
         None
+    }
+}
+
+/// Ogg is a container; the first packet, right after the page header, names the codec.
+fn sniff_ogg(head: &[u8]) -> Option<FileKind> {
+    let segments = usize::from(*head.get(26)?);
+    let packet = head.get(27 + segments..)?;
+    if packet.starts_with(b"OpusHead") {
+        Some(FileKind::Opus)
+    } else if packet.starts_with(b"\x01vorbis") {
+        Some(FileKind::Ogg)
+    } else {
+        None
+    }
+}
+
+/// Audio without a signature of its own: MPEG frames, which start with eleven set bits,
+/// possibly after an ID3 tag, and MP4 files that only their extension marks as sound.
+fn sniff_frames(head: &[u8], ext: &str) -> Option<FileKind> {
+    if head.get(4..8) == Some(b"ftyp") {
+        return matches!(ext, "m4a" | "m4b").then_some(FileKind::M4a);
+    }
+    if head.starts_with(b"ID3") && matches!(head.get(3), Some(2..=4)) {
+        return Some(match ext {
+            "aac" => FileKind::Aac,
+            "flac" => FileKind::Flac,
+            _ => FileKind::Mp3,
+        });
+    }
+    let (&first, &second) = (head.first()?, head.get(1)?);
+    if first != 0xFF {
+        return None;
+    }
+    // The two layer bits are zero in AAC's ADTS header and never in MP3's.
+    match ext {
+        "aac" if second & 0xF6 == 0xF0 => Some(FileKind::Aac),
+        "mp3" if second & 0xE0 == 0xE0 && second & 0x06 == 0x02 => Some(FileKind::Mp3),
+        _ => None,
     }
 }
 
@@ -228,10 +319,65 @@ mod tests {
             (&[0, 0, 1, 0, 1, 0, 16, 16], FileKind::Ico),
             (b"%PDF-1.7\n", FileKind::Pdf),
             (b"\r\n  junk %PDF-1.4", FileKind::Pdf),
+            (b"RIFF\x24\0\0\0WAVEfmt ", FileKind::Wav),
+            (b"FORM\0\0\0\x24AIFFCOMM", FileKind::Aiff),
+            (b"fLaC\0\0\0\x22", FileKind::Flac),
+            (b"ID3\x04\0\0\0\0\0\0", FileKind::Mp3),
         ];
         for (head, want) in cases {
             assert_eq!(FileKind::classify(head, "bin"), *want, "{head:?}");
         }
+    }
+
+    #[test]
+    fn audio_without_a_strong_signature_needs_its_extension() {
+        let mp3 = [0xFF, 0xFB, 0x90, 0x64];
+        assert_eq!(FileKind::classify(&mp3, "mp3"), FileKind::Mp3);
+        assert_eq!(FileKind::classify(&mp3, "aac"), FileKind::Unknown);
+        assert_eq!(FileKind::classify(&mp3, "bin"), FileKind::Unknown);
+        let adts = [0xFF, 0xF1, 0x50, 0x80];
+        assert_eq!(FileKind::classify(&adts, "aac"), FileKind::Aac);
+        assert_eq!(FileKind::classify(&adts, "mp3"), FileKind::Unknown);
+        assert_eq!(FileKind::classify(b"ID3 is a tag", "txt"), FileKind::Txt);
+    }
+
+    #[test]
+    fn mp4_is_audio_only_when_it_says_so() {
+        assert_eq!(
+            FileKind::classify(&ftyp(b"M4A ", &[]), "bin"),
+            FileKind::M4a
+        );
+        assert_eq!(
+            FileKind::classify(&ftyp(b"mp42", &[]), "m4a"),
+            FileKind::M4a
+        );
+        assert_eq!(
+            FileKind::classify(&ftyp(b"mp42", &[]), "mp4"),
+            FileKind::Unknown
+        );
+    }
+
+    #[test]
+    fn ogg_goes_by_its_first_packet() {
+        let page = |packet: &[u8]| {
+            let mut v = b"OggS".to_vec();
+            v.resize(26, 0);
+            v.extend_from_slice(&[1, 30]);
+            v.extend_from_slice(packet);
+            v
+        };
+        assert_eq!(
+            FileKind::classify(&page(b"OpusHead"), "ogg"),
+            FileKind::Opus
+        );
+        assert_eq!(
+            FileKind::classify(&page(b"\x01vorbis"), "ogg"),
+            FileKind::Ogg
+        );
+        assert_eq!(
+            FileKind::classify(&page(b"\x80theora"), "ogg"),
+            FileKind::Unknown
+        );
     }
 
     #[test]

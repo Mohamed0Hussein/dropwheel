@@ -9,6 +9,7 @@ mod documents;
 pub mod edit;
 pub mod metadata;
 pub mod redact;
+pub mod sound;
 mod support;
 
 pub use convert::{Convert, targets};
@@ -16,7 +17,7 @@ pub use convert::{Convert, targets};
 use crate::action::Action;
 use crate::kind::FileKind;
 
-static ALL: [&dyn Action; 17] = [
+static ALL: [&dyn Action; 25] = [
     &convert::DOCX,
     &convert::PDF,
     &convert::TXT,
@@ -27,7 +28,15 @@ static ALL: [&dyn Action; 17] = [
     &convert::TIFF,
     &convert::AVIF,
     &convert::HEIC,
+    &convert::MP3,
+    &convert::M4A,
+    &convert::WAV,
+    &convert::FLAC,
+    &convert::OGG,
+    &convert::OPUS,
     &compress::COMPRESS,
+    &sound::TRIM,
+    &sound::VOLUME,
     &crop::CROP,
     &edit::EDIT,
     &annotate::ANNOTATE,
@@ -63,6 +72,7 @@ mod tests {
 
     use super::*;
     use crate::action::{ActionGroup, Options};
+    use crate::audio;
     use crate::imaging;
     use crate::kind::FileKind::*;
 
@@ -116,7 +126,15 @@ mod tests {
                 "TIFF",
                 "AVIF",
                 "HEIC",
+                "MP3",
+                "M4A",
+                "WAV",
+                "FLAC",
+                "OGG",
+                "OPUS",
                 "COMPRESS",
+                "TRIM",
+                "VOLUME",
                 "CROP",
                 "EDIT",
                 "ANNOTATE",
@@ -156,6 +174,31 @@ mod tests {
         assert!(tools(&[Txt]).is_empty());
     }
 
+    /// MP3 and M4A are only offered where Windows' encoders are.
+    fn with_windows_audio(mut labels: Vec<&'static str>) -> Vec<&'static str> {
+        labels.retain(|l| match *l {
+            "MP3" => audio::can_encode(Mp3),
+            "M4A" => audio::can_encode(M4a),
+            _ => true,
+        });
+        labels
+    }
+
+    #[test]
+    fn sound() {
+        assert_eq!(
+            converts(&[Wav]),
+            with_windows_audio(vec!["MP3", "M4A", "FLAC", "OGG", "OPUS"])
+        );
+        assert_eq!(
+            converts(&[Aac]),
+            with_windows_audio(vec!["MP3", "M4A", "WAV", "FLAC", "OGG", "OPUS"])
+        );
+        assert_eq!(tools(&[Mp3]), ["COMPRESS", "TRIM", "VOLUME", "METADATA"]);
+        assert_eq!(converts(&[Mp3, Png]), Vec::<&str>::new());
+        assert_eq!(tools(&[Mp3, Png]), ["COMPRESS", "METADATA"]);
+    }
+
     #[test]
     fn unknown_files_get_nothing() {
         assert!(for_kinds(&[Unknown]).is_empty());
@@ -177,12 +220,18 @@ mod tests {
     #[test]
     fn every_action_applies_to_something() {
         let kinds = [
-            Jpeg, Png, Webp, Bmp, Tiff, Gif, Ico, Avif, Heic, Pdf, Docx, Txt,
+            Jpeg, Png, Webp, Bmp, Tiff, Gif, Ico, Avif, Heic, Pdf, Docx, Txt, Mp3, M4a, Aac, Wav,
+            Aiff, Flac, Ogg, Opus,
         ];
         for a in all() {
-            let heic_unavailable = a.id() == "convert.heic" && !imaging::can_encode(Heic);
+            let unavailable = match a.id() {
+                "convert.heic" => !imaging::can_encode(Heic),
+                "convert.mp3" => !audio::can_encode(Mp3),
+                "convert.m4a" => !audio::can_encode(M4a),
+                _ => false,
+            };
             assert!(
-                heic_unavailable || kinds.iter().any(|k| a.applicable(*k)),
+                unavailable || kinds.iter().any(|k| a.applicable(*k)),
                 "{}",
                 a.id()
             );

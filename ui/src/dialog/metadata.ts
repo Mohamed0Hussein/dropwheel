@@ -1,11 +1,13 @@
 import { h } from "../lib/dom";
 import { readMetadata, type MetadataField } from "../lib/ipc";
 import type { PanelFactory } from "./types";
+import { isSound } from "./sound";
 import { hint, section } from "./widgets";
 
 export const metadataPanel: PanelFactory = async (ctx) => {
   const files = ctx.info.files;
   const document = files.some((f) => f.kind === "pdf" || f.kind === "docx");
+  const sound = files.every((f) => isSound(f.kind));
   const table = h("div", { class: "meta" });
   const summary = h("p", { class: "meta__summary" });
   const warning = h("p", { class: "hint hint--warn" });
@@ -61,7 +63,9 @@ export const metadataPanel: PanelFactory = async (ctx) => {
       warning,
       document
         ? hint("Removing takes out the document properties (author, title, dates, company), embedded XMP, custom properties and the names on comments and tracked changes. The content stays as it is.")
-        : hint("Removing keeps the picture and its colour profile, and takes out camera details, location, dates, comments and editing history."),
+        : sound
+          ? hint("Removing takes out the title, artist, album, cover, comments and anything a recorder or editor added. The sound stays exactly as it is.")
+          : hint("Removing keeps the picture and its colour profile, and takes out camera details, location, dates, comments and editing history."),
     ),
   );
   await show(0);

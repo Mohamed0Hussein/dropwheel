@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use dropwheel_core::actions::{self, compress, metadata};
-use dropwheel_core::{Compress, FileKind, Params, pdf};
+use dropwheel_core::{Compress, FileKind, Options, Params, audio, pdf};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -254,6 +254,50 @@ pub async fn image_preview(
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SoundInfo {
+    #[serde(flatten)]
+    info: audio::Info,
+    kind_label: &'static str,
+    bytes: u64,
+    /// Set when the WebView can play the file itself.
+    play_path: Option<String>,
+}
+
+/// Measures file `index` of this dialog and lets its window play it.
+#[tauri::command]
+pub async fn sound_info(window: WebviewWindow, index: usize) -> CommandResult<SoundInfo> {
+    let ctx = context(&window, &window.state::<Dialogs>())?;
+    let file = ctx.files.get(index).ok_or("No such file.")?.clone();
+    let path = file.path.clone();
+    let info =
+        tauri::async_runtime::spawn_blocking(move || audio::info(&path, &Options::default()))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+    let bytes = std::fs::metadata(&file.path).map(|m| m.len()).unwrap_or(0);
+    let play_path = file
+        .path
+        .to_str()
+        // Everything but AIFF, which Chromium cannot play.
+        .filter(|_| file.kind != FileKind::Aiff)
+        .filter(|_| {
+            window
+                .asset_protocol_scope()
+                .allow_file(&file.path)
+                .map_err(|err| log::warn!("cannot play {}: {err}", file.path.display()))
+                .is_ok()
+        })
+        .map(str::to_string);
+    Ok(SoundInfo {
+        info,
+        kind_label: file.kind.label(),
+        bytes,
+        play_path,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct EstimateInfo {
     original: u64,
     estimate: compress::Estimate,
@@ -273,14 +317,26 @@ pub async fn estimate_compress(
             let original = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
             pdf::edit::estimate(&path, target).map(|bytes| EstimateInfo {
                 original,
-                estimate: compress::Estimate {
+                estimate: compress::Estimate::new(
                     bytes,
-                    percent: match target {
+                    match target {
                         Compress::Quality { percent } => percent,
                         Compress::Size { .. } => 0,
                     },
-                    scale: 1.0,
-                },
+                    1.0,
+                ),
+            })
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string());
+    }
+    if first.kind.is_audio() {
+        let path = first.path.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            compress::estimate_sound(&path, target).map(|estimate| EstimateInfo {
+                original: std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
+                estimate,
             })
         })
         .await

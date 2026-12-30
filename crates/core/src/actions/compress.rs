@@ -1,4 +1,4 @@
-//! Making image files smaller, by quality or towards a target size.
+//! Making files smaller, by quality or towards a target size.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use super::support;
 use crate::action::{Action, ActionGroup, Compress, Options, Params};
+use crate::audio::{self, Encoding, Render};
 use crate::error::{Error, Result};
 use crate::imaging::{self, EncodeOptions};
 use crate::kind::FileKind::{self, *};
@@ -36,6 +37,37 @@ pub struct Estimate {
     /// Factor applied to width and height: below 1 when the target needed a smaller
     /// image.
     pub scale: f32,
+    /// Bitrate used, for sound.
+    pub kbps: Option<u32>,
+}
+
+impl Estimate {
+    pub fn new(bytes: u64, percent: u8, scale: f32) -> Self {
+        Estimate {
+            bytes,
+            percent,
+            scale,
+            kbps: None,
+        }
+    }
+}
+
+/// How `target` encodes `seconds` of sound of `kind`.
+fn sound_encoding(kind: FileKind, seconds: f64, target: Compress) -> Encoding {
+    match target {
+        Compress::Quality { percent } => Encoding::percent(kind, percent),
+        Compress::Size { bytes } => Encoding::fit(kind, seconds, bytes),
+    }
+}
+
+/// Predicts the output size for the sound file `input`.
+pub fn estimate_sound(input: &Path, target: Compress) -> Result<Estimate> {
+    let kind = FileKind::detect(input)?;
+    let seconds = audio::seconds(input, kind, &Options::default())?;
+    let encoding = sound_encoding(kind, seconds, target);
+    let mut estimate = Estimate::new(encoding.bytes(seconds), 0, 1.0);
+    estimate.kbps = Some(encoding.kbps);
+    Ok(estimate)
 }
 
 /// How each format turns `percent` into encoder settings. PNG is lossless, so below 90
@@ -95,11 +127,7 @@ pub fn estimate(
     match target {
         Compress::Quality { percent } => {
             let bytes = encode_at(proxy, kind, percent, None)?.len() as f64 * ratio;
-            Ok(Estimate {
-                bytes: bytes as u64,
-                percent,
-                scale: 1.0,
-            })
+            Ok(Estimate::new(bytes as u64, percent, 1.0))
         }
         Compress::Size { bytes } => plan(proxy, ratio, kind, bytes, &Options::default()),
     }
@@ -126,18 +154,10 @@ fn plan(
         };
         let at_max = size(MAX_QUALITY)?;
         if at_max <= target {
-            return Ok(Estimate {
-                bytes: at_max,
-                percent: MAX_QUALITY,
-                scale,
-            });
+            return Ok(Estimate::new(at_max, MAX_QUALITY, scale));
         }
         let at_min = size(MIN_QUALITY)?;
-        best = Some(Estimate {
-            bytes: at_min,
-            percent: MIN_QUALITY,
-            scale,
-        });
+        best = Some(Estimate::new(at_min, MIN_QUALITY, scale));
         if at_min > target {
             // Bytes scale roughly with pixel count, so shrink each side by the square root
             // of the overshoot, with a margin.
@@ -157,11 +177,7 @@ fn plan(
                 hi = mid;
             }
         }
-        return Ok(Estimate {
-            bytes: fit,
-            percent: lo,
-            scale,
-        });
+        return Ok(Estimate::new(fit, lo, scale));
     }
     best.ok_or_else(|| Error::InvalidOptions("the target size could not be planned".into()))
 }
@@ -180,7 +196,7 @@ impl Action for CompressImage {
     }
 
     fn applicable(&self, kind: FileKind) -> bool {
-        matches!(kind, Jpeg | Png | Webp | Avif | Tiff | Pdf)
+        matches!(kind, Jpeg | Png | Webp | Avif | Tiff | Pdf) || kind.is_audio()
     }
 
     fn run(&self, input: &Path, opts: &Options, out: &Path) -> Result<PathBuf> {
@@ -208,6 +224,11 @@ impl Action for CompressImage {
                 action: "Compress",
                 kind,
             });
+        }
+        if kind.is_audio() {
+            let seconds = audio::seconds(input, kind, opts)?;
+            let render = Render::new(sound_encoding(kind, seconds, target));
+            return audio::save(input, kind, &render, "compressed", opts, out);
         }
         if kind == Pdf {
             let bytes = crate::pdf::edit::compress(input, target, opts)?;
