@@ -1,17 +1,41 @@
-name: MF debug (temporary)
+name: Release rehearsal (temporary)
 on:
   push:
     branches: [claude/inspiring-carson-aplfw4]
 permissions:
   contents: read
 jobs:
-  mf:
+  rehearse:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-      - shell: powershell
-        run: Install-WindowsFeature Server-Media-Foundation
-      - run: cargo test -p dropwheel-mf -p dropwheel-core --lib --test audio --no-fail-fast
-        env:
-          DROPWHEEL_REQUIRE_MF: "1"
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+        working-directory: ui
+      - name: Throwaway key
+        working-directory: ui
+        run: |
+          npx tauri signer generate --ci -p rehearsal -w "$RUNNER_TEMP/k" > /dev/null
+          echo "TAURI_SIGNING_PRIVATE_KEY=$(cat "$RUNNER_TEMP/k")" >> "$GITHUB_ENV"
+          echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=rehearsal" >> "$GITHUB_ENV"
+          echo "PUBKEY=$(cat "$RUNNER_TEMP/k.pub")" >> "$GITHUB_ENV"
+      - name: Build installers
+        working-directory: ui
+        run: |
+          python ../scripts/release-files.py --write-config ../target/release.conf.json
+          npm run tauri build -- --bundles nsis,msi --config target/release.conf.json
+      - name: Collect the files
+        run: |
+          python scripts/release-files.py --version 0.1.0 --repo "$GITHUB_REPOSITORY" --from target/release --to target/publish --signed
+          cat target/publish/latest.json target/publish/SHA256SUMS.txt
+          python -c "import base64,json,re; s=json.load(open('target/publish/latest.json'))['platforms']['windows-x86_64']['signature']; print('SIGNED:', base64.b64decode(s).decode().splitlines()[2])"
+          grep -c "$PUBKEY" target/release/dropwheel.exe
