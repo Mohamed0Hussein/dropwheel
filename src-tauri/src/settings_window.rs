@@ -4,7 +4,7 @@ use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
 pub const LABEL: &str = "settings";
 /// Tall enough for the whole page; on a short screen it scrolls instead.
-const SIZE: (f64, f64) = (480.0, 700.0);
+const SIZE: (f64, f64) = (480.0, 820.0);
 
 /// Brings the window forward if it is already open.
 pub fn open<R: Runtime>(app: &AppHandle<R>) {

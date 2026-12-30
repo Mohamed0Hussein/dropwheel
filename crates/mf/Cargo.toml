@@ -1,0 +1,20 @@
+[package]
+name = "dropwheel-mf"
+description = "Windows Media Foundation access for Dropwheel: MP3 and AAC through Windows' own encoders."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+tempfile.workspace = true
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Variant",
+] }
+
+[lints]
+workspace = true

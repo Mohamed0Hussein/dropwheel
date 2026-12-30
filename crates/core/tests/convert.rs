@@ -20,7 +20,7 @@ fn convert(source: &str, target: &str, expected_size: (u32, u32)) {
         "the original changed"
     );
     let kind = FileKind::detect(&out).unwrap();
-    assert_eq!(kind.extension(), target_ext(target));
+    assert_eq!(kind.extension(), target);
     assert!(
         out.file_name()
             .unwrap()
@@ -35,13 +35,6 @@ fn convert(source: &str, target: &str, expected_size: (u32, u32)) {
             expected_size,
             "{source} -> {target}"
         );
-    }
-}
-
-fn target_ext(target: &str) -> &str {
-    match target {
-        "jpg" => "jpg",
-        other => other,
     }
 }
 

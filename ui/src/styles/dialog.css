@@ -12,6 +12,7 @@
   --accent-line: var(--ember-500);
   --ok: #1f7a4d;
   --error: #c2362f;
+  --wave: var(--indigo-800);
   --check-a: #ffffff;
   --check-b: #e3e1ee;
 }
@@ -29,6 +30,7 @@
     --accent-line: var(--ember-300);
     --ok: #6fd3a0;
     --error: #ff8b85;
+    --wave: #a79bff;
     --check-a: #2a2645;
     --check-b: #211d39;
   }
@@ -626,4 +628,125 @@ select {
   flex: 1;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+/* Sound: waveform and player */
+.sound {
+  display: grid;
+  gap: 14px;
+  align-self: center;
+  justify-self: stretch;
+  min-width: 0;
+}
+
+.wave {
+  position: relative;
+  height: clamp(120px, 34vh, 260px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-bg);
+}
+
+.wave__drawing {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.wave__drawing path {
+  fill: none;
+  stroke: var(--wave);
+  stroke-width: 0.7;
+}
+
+.wave__overlay {
+  position: absolute;
+  inset: 0;
+}
+
+.wave__cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  pointer-events: none;
+}
+
+.wave__cut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--stage-bg) 80%, transparent);
+}
+
+.wave__handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  margin-left: -9px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.wave__handle::before {
+  content: "";
+  position: absolute;
+  inset: 0 8px;
+  background: var(--accent-line);
+}
+
+.wave__handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 10px;
+  height: 28px;
+  margin-top: -14px;
+  border-radius: 5px;
+  background: var(--accent-line);
+}
+
+.wave__handle:focus-visible {
+  outline: 2px solid var(--accent-line);
+  border-radius: 7px;
+}
+
+.player {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.player__play {
+  min-width: 68px;
+}
+
+.player__time {
+  font-variant-numeric: tabular-nums;
+}
+
+.player__facts {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: end;
+}
+
+input[type="text"] {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--page-bg);
+  font-variant-numeric: tabular-nums;
+}
+
+[hidden] {
+  display: none !important;
 }

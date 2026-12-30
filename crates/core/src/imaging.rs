@@ -420,7 +420,7 @@ fn quantize_rgba(rgba: &RgbaImage, colors: usize) -> Option<Quantized> {
 
     let mut palette = Vec::with_capacity(map.len() / 4 * 3);
     let mut alpha = Vec::with_capacity(map.len() / 4);
-    for entry in map.chunks_exact(4) {
+    for entry in map.as_chunks::<4>().0 {
         palette.extend_from_slice(&entry[..3]);
         alpha.push(entry[3]);
     }

@@ -13,6 +13,7 @@ use serde::Serialize;
 
 use super::support;
 use crate::action::{Action, ActionGroup, Options, Params};
+use crate::audio;
 use crate::error::{Error, Result};
 use crate::kind::FileKind::{self, *};
 use crate::output;
@@ -53,6 +54,7 @@ pub fn read(path: &Path) -> Result<Vec<Field>> {
     let rows = match kind {
         Pdf => Some(crate::pdf::edit::metadata(path)?),
         Docx => Some(crate::docx::meta::read(path)?),
+        k if k.is_audio() => Some(sound_rows(path, k)?),
         _ => None,
     };
     if let Some(rows) = rows {
@@ -73,6 +75,18 @@ pub fn read(path: &Path) -> Result<Vec<Field>> {
     }
     fields.truncate(MAX_FIELDS);
     Ok(fields)
+}
+
+/// Tags, then the parts of a recording that are neither tags nor sound.
+fn sound_rows(path: &Path, kind: FileKind) -> Result<Vec<(&'static str, String, String)>> {
+    let mut rows = audio::tags::rows(path);
+    if matches!(kind, Wav | Aiff) {
+        let data = fs::read(path).map_err(|e| Error::io(path, e))?;
+        for (name, len) in audio::strip::extra_chunks(&data, kind) {
+            rows.push(("Recorder data", name, format!("{len} bytes")));
+        }
+    }
+    Ok(rows)
 }
 
 fn exif_fields(data: &[u8]) -> Vec<Field> {
@@ -262,7 +276,7 @@ impl Action for Metadata {
     }
 
     fn applicable(&self, kind: FileKind) -> bool {
-        matches!(kind, Jpeg | Png | Webp | Tiff | Avif | Heic | Pdf | Docx)
+        matches!(kind, Jpeg | Png | Webp | Tiff | Avif | Heic | Pdf | Docx) || kind.is_audio()
     }
 
     /// Running the action removes all metadata; reading it is [`read`].
@@ -280,6 +294,9 @@ impl Action for Metadata {
             });
         }
         opts.check_cancelled()?;
+        if kind.is_audio() {
+            return audio::strip::save(input, kind, opts, out);
+        }
         let document = match kind {
             Pdf => Some(crate::pdf::edit::strip_metadata(input, opts)?),
             Docx => Some(crate::docx::meta::strip(input)?),

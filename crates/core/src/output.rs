@@ -26,6 +26,21 @@ pub fn write_new(
     ext: &str,
     write: impl FnOnce(&mut Sink<'_>) -> Result<()>,
 ) -> Result<PathBuf> {
+    write_file(input, out_dir, suffix, ext, |file| {
+        let mut sink = BufWriter::new(file);
+        write(&mut sink)?;
+        sink.flush().map_err(|e| Error::io(out_dir, e))
+    })
+}
+
+/// [`write_new`] for writers that need the file itself, to read it back or cut it short.
+pub fn write_file(
+    input: &Path,
+    out_dir: &Path,
+    suffix: &str,
+    ext: &str,
+    write: impl FnOnce(&mut File) -> Result<()>,
+) -> Result<PathBuf> {
     validate_part("suffix", suffix)?;
     validate_part("extension", ext)?;
     let stem = input
@@ -47,10 +62,7 @@ pub fn write_new(
         .tempfile_in(&dir)
         .map_err(|e| Error::io(out_dir, e))?;
 
-    let mut sink = BufWriter::new(tmp.as_file_mut());
-    write(&mut sink)?;
-    sink.flush().map_err(|e| Error::io(out_dir, e))?;
-    drop(sink);
+    write(tmp.as_file_mut())?;
 
     for n in 1..=MAX_ATTEMPTS {
         let target = dir.join(file_name(&stem, suffix, n, ext));

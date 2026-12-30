@@ -9,6 +9,7 @@
 
 pub mod action;
 pub mod actions;
+pub mod audio;
 pub mod doc;
 pub mod docx;
 pub mod error;
@@ -23,7 +24,7 @@ pub mod xml;
 
 pub use action::{
     Action, ActionGroup, Annotate, Background, CancelFlag, Compress, Crop, Edit, Options, Params,
-    Redact, Region, Shape,
+    Redact, Region, Shape, Trim, Volume,
 };
 pub use error::{Error, Result};
 /// Re-exported so the app uses the same version for decoded images.

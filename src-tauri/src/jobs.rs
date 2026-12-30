@@ -36,6 +36,15 @@ impl Jobs {
         running.get(&job_id).map(CancelFlag::cancel).is_some()
     }
 
+    /// Whether any job is running.
+    pub fn any(&self) -> bool {
+        !self
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    }
+
     fn begin(&self) -> (u64, CancelFlag) {
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         let flag = CancelFlag::default();

@@ -1,3 +1,5 @@
+import { pageReady, reportError } from "../lib/boundary";
+
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -10,9 +12,11 @@ import {
   dialogRun,
   imageInfo,
   imagePreview,
+  soundInfo,
   type ImageInfo,
   type JobFinished,
   type JobProgress,
+  type SoundInfo,
 } from "../lib/ipc";
 import { lockDownWebview } from "../lib/webview";
 import { annotatePanel } from "./annotate";
@@ -22,12 +26,17 @@ import { cropPanel } from "./crop";
 import { editPanel } from "./edit";
 import { metadataPanel } from "./metadata";
 import { redactPanel } from "./redact";
+import { isSound } from "./sound";
+import { trimPanel } from "./trim";
 import type { Panel, PanelFactory } from "./types";
+import { volumePanel } from "./volume";
 
 lockDownWebview();
 
 const PANELS: Record<string, PanelFactory> = {
   compress: compressPanel,
+  trim: trimPanel,
+  volume: volumePanel,
   crop: cropPanel,
   edit: editPanel,
   annotate: annotatePanel,
@@ -62,7 +71,7 @@ function refresh(): void {
   closeButton.textContent = runningJob !== null ? "Cancel" : "Close";
 }
 
-function showError(message: string): void {
+function showMessage(message: string): void {
   stage.replaceChildren();
   const box = document.createElement("div");
   box.className = "stage__message";
@@ -77,7 +86,17 @@ async function loadPreview(): Promise<{ image: ImageInfo; url: string } | null> 
     const url = URL.createObjectURL(new Blob([bytes], { type: image.previewMime }));
     return { image, url };
   } catch (err) {
-    showError(String(err));
+    showMessage(String(err));
+    return null;
+  }
+}
+
+async function loadSound(): Promise<SoundInfo | null> {
+  showMessage("Listening to the file…");
+  try {
+    return await soundInfo(0);
+  } catch (err) {
+    showMessage(String(err));
     return null;
   }
 }
@@ -124,17 +143,21 @@ async function start(): Promise<void> {
   subtitle.textContent = first ? (rest.length ? `${first.name} and ${rest.length} more` : first.name) : "";
   document.title = info.title;
   if (!factory) {
-    showError(`${info.title} has no settings.`);
+    showMessage(`${info.title} has no settings.`);
     return;
   }
 
   // Word and text files have no picture to show; their dialogs do without one.
-  const previewable = first !== undefined && first.kind !== "docx" && first.kind !== "txt";
+  const sounds = first !== undefined && isSound(first.kind);
+  const previewable = first !== undefined && !sounds && first.kind !== "docx" && first.kind !== "txt";
   const loaded = previewable ? await loadPreview() : null;
+  // The Metadata dialog shows a table instead of the waveform.
+  const sound = sounds && info.action.id !== "metadata" ? await loadSound() : null;
   panel = await factory({
     info,
     image: loaded?.image ?? null,
     previewUrl: loaded?.url ?? null,
+    sound,
     stage,
     panel: panelHost,
     changed: refresh,
@@ -164,4 +187,8 @@ await listen<JobProgress>(EVENTS.jobProgress, ({ payload }) => {
 });
 await listen<JobFinished>(EVENTS.jobFinished, ({ payload }) => onFinished(payload));
 
-start().catch((err: unknown) => showError(String(err)));
+start().then(pageReady, (err: unknown) => {
+  // The app answers with a sentence when it refuses something; anything else is a bug.
+  if (typeof err === "string") showMessage(err);
+  else reportError(err);
+});

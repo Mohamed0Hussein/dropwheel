@@ -153,7 +153,7 @@ pub fn render(path: &Path, page: &PdfPage, scale: f32) -> Result<RgbImage> {
     let (bw, bh) = (bitmap.width().max(0) as u32, bitmap.height().max(0) as u32);
     let rgba = bitmap.as_rgba_bytes();
     let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
-    for px in rgba.chunks_exact(4) {
+    for px in rgba.as_chunks::<4>().0 {
         rgb.extend_from_slice(&px[..3]);
     }
     RgbImage::from_raw(bw, bh, rgb).ok_or_else(|| Error::Decode {

@@ -7,7 +7,7 @@
 //! the single-instance plugin passes it to the running copy.
 //!
 //! Any web page can launch such a URL too, so the scheme does very little. `reveal`
-//! only selects a file in Explorer. `open` opens a file only if Dropwheel wrote it:
+//! only selects a file in Explorer, and `update` only opens Settings. `open` opens a file only if Dropwheel wrote it:
 //! results are remembered (the last [`REMEMBERED`]) in `results.json` next to the log.
 //!
 //! Elsewhere these are no-ops, so the app still builds and runs for development.
@@ -71,6 +71,13 @@ impl Request {
             Request::Reveal => "reveal",
         }
     }
+}
+
+/// The URL behind a notification about a new version, which opens Settings.
+const UPDATE_URL: &str = "dropwheel:update";
+
+fn is_update_url(arg: &str) -> bool {
+    arg.trim_end_matches('/') == UPDATE_URL
 }
 
 /// The URL that asks Dropwheel to do `request` with `path`.
@@ -143,6 +150,10 @@ pub fn remember<R: Runtime>(app: &AppHandle<R>, paths: &[PathBuf]) {
 /// Windows or forwarded from a second instance.
 pub fn handle_args<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
     for arg in args {
+        if is_update_url(arg) {
+            crate::settings_window::open(app);
+            continue;
+        }
         let Some((request, path)) = parse(arg) else {
             continue;
         };
@@ -402,12 +413,36 @@ pub fn set_start_with_windows<R: Runtime>(app: &AppHandle<R>, on: bool) -> anyho
     }
 }
 
-/// Shows a notification, off the calling thread.
+/// Shows a notification about a finished job.
 pub fn notify<R: Runtime>(app: &AppHandle<R>, notice: Notice) {
     if let Some(opens) = notice.opens() {
         remember(app, &[opens.to_path_buf()]);
     }
-    let xml = toast_xml(&notice);
+    show(app, toast_xml(&notice));
+}
+
+/// Says that `version` is out. Its button opens Settings, where it can be installed.
+pub fn notify_update<R: Runtime>(app: &AppHandle<R>, version: &str) {
+    show(app, update_xml(version));
+}
+
+fn update_xml(version: &str) -> String {
+    format!(
+        concat!(
+            r#"<toast launch="{url}" activationType="protocol">"#,
+            r#"<visual><binding template="ToastGeneric">"#,
+            "<text>Dropwheel {version} is available</text>",
+            "<text>Open Settings to install it.</text></binding></visual><actions>",
+            r#"<action content="Open Settings" activationType="protocol" arguments="{url}"/>"#,
+            "</actions></toast>"
+        ),
+        url = UPDATE_URL,
+        version = xml_escape(version)
+    )
+}
+
+/// Shows a notification, off the calling thread.
+fn show<R: Runtime>(app: &AppHandle<R>, xml: String) {
     #[cfg(windows)]
     {
         let aumid = app.config().identifier.clone();
@@ -512,6 +547,16 @@ mod tests {
             several: false,
         });
         assert!(!plain.contains("<actions>"));
+    }
+
+    #[test]
+    fn update_notifications_open_settings() {
+        assert!(is_update_url("dropwheel:update"));
+        assert!(is_update_url("dropwheel:update/"));
+        assert!(!is_update_url("dropwheel:update?path=%2Fetc"));
+        let xml = update_xml("1.2.0<x>");
+        assert!(xml.contains("Dropwheel 1.2.0&lt;x&gt; is available"));
+        assert!(xml.contains(r#"arguments="dropwheel:update""#));
     }
 
     #[test]

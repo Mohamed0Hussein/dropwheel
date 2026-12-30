@@ -24,6 +24,8 @@ pub struct Settings {
     pub start_with_windows: bool,
     /// A Windows notification when a job finishes.
     pub notifications: bool,
+    /// Ask GitHub for a newer version once a day.
+    pub check_for_updates: bool,
 }
 
 impl Default for Settings {
@@ -33,6 +35,7 @@ impl Default for Settings {
             output_dir: None,
             start_with_windows: false,
             notifications: true,
+            check_for_updates: true,
         }
     }
 }

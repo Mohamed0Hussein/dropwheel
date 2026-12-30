@@ -1,4 +1,4 @@
-import type { DialogInfo, ImageInfo, JobFinished, Params } from "../lib/ipc";
+import type { DialogInfo, ImageInfo, JobFinished, Params, SoundInfo } from "../lib/ipc";
 
 /** What the dialog shell hands to a panel. */
 export interface PanelContext {
@@ -7,6 +7,8 @@ export interface PanelContext {
   image: ImageInfo | null;
   /** Blob URL of the upright preview of the first file. */
   previewUrl: string | null;
+  /** The first file's sound; null for everything else. */
+  sound: SoundInfo | null;
   stage: HTMLElement;
   panel: HTMLElement;
   /** A panel calls this when its settings change, so the shell can refresh Apply. */

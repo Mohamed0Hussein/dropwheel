@@ -30,3 +30,57 @@ html,
 body {
   margin: 0;
 }
+
+/* The error boundary, ui/src/lib/boundary.ts. System colours, since it cannot count on
+   anything else the page sets up. */
+.boundary {
+  display: grid;
+  gap: 12px;
+  place-content: center;
+  justify-items: center;
+  min-height: 100vh;
+  padding: 24px;
+  text-align: center;
+}
+
+.boundary h1,
+.boundary p {
+  max-width: 42ch;
+  margin: 0;
+  overflow: visible;
+  white-space: normal;
+}
+
+.boundary__buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.boundary-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 2px solid var(--ember-500);
+  background: Canvas;
+  color: CanvasText;
+}
+
+.boundary-bar span {
+  flex: 1;
+}
+
+.boundary-compact {
+  position: fixed;
+  inset: 0;
+  padding: 10px;
+  border: 2px solid var(--ember-500);
+  border-radius: var(--radius-lg);
+  background: Canvas;
+  color: CanvasText;
+  font: 600 12px/1.35 var(--font);
+  cursor: pointer;
+}

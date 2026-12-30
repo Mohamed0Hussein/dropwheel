@@ -1,3 +1,5 @@
+import { pageReady } from "./lib/boundary";
+
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -256,3 +258,5 @@ await listen<Menu>(EVENTS.radialOpen, (e) => open(e.payload));
 // A drop can arrive before this page has finished loading.
 const pending = await radialMenu();
 if (pending && state === "closed" && (await getCurrentWindow().isVisible())) open(pending);
+
+pageReady();

@@ -563,7 +563,7 @@ Choices made while building Dropwheel, with the reason for each. Newest phase la
 ### Licences
 
 - **`THIRD-PARTY-NOTICES.txt`** holds every licence text and copyright notice of what is
-  built into the app: PDFium and its libraries, the fonts, 364 Rust crates and the two
+  built into the app: PDFium and its libraries, the fonts, the Rust crates and the two
   JavaScript packages in the pages. `scripts/make-notices.py` writes it from
   `cargo metadata` for the Windows target, with each crate's own licence files; CI
   fails if it is out of date. It is embedded in the exe, and Settings → Third-party
@@ -571,11 +571,67 @@ Choices made while building Dropwheel, with the reason for each. Newest phase la
 - **Where a crate offers a choice, MIT is used**, then Apache-2.0, then the others. The
   Apache and Mozilla licences are the same text for every crate, so it appears once at
   the end, with each crate's copyright lines kept.
-- **Four crates are under the Mozilla Public License 2.0** (`cssparser`, `selectors` and
-  `dtoa-short`, which Tauri uses, and `option-ext`). The MPL is a file-level licence:
+- **Some crates are under the Mozilla Public License 2.0** (`cssparser`, `selectors` and
+  `dtoa-short`, which Tauri uses, `option-ext`, and since phase 7 `symphonia`). The MPL is a file-level licence:
   shipping them unchanged in a closed or differently licensed app is allowed, as long
   as the notices say where their source is. They do (crates.io). This needs no decision:
   every Tauri app on Windows carries them.
+
+## Phase 7: sound, updates, releases, error boundary
+
+### Sound libraries
+
+- **`symphonia` reads everything but Opus**, whose packets it finds and `ropus` decodes.
+  Both are Rust. FFmpeg would read more, but is LGPL and tens of megabytes.
+- **MP3 and AAC are written by Windows** through Media Foundation (`crates/mf`). The free
+  encoders are LGPL (LAME, shine) or carry patent terms (FDK AAC), the same problem as HEIC
+  and with the same answer: offer the format only when Windows can write it. Whether it can
+  is found out by encoding a moment of silence, once.
+- **Media Foundation is not linked.** "N" editions of Windows do not have its DLLs, and a
+  linked exe would not start there. The eight functions needed are looked up at run time.
+- **OGG through `vorbis_rs`** (libvorbis, C, BSD), OPUS through `ropus`, FLAC through
+  `flac-codec`, WAV through `hound`.
+
+### Sound behaviour
+
+- **Everything streams.** Windows encodes into a temporary file, since its
+  MP4 writer refuses a stream in memory. Normalising and fading
+  out need to know the peak or the end first, so they decode the file twice.
+- **Lossless stays lossless.** 16-bit WAV to FLAC and back is exact, which a test checks.
+- **Compress picks from a ladder of bitrates**, 32 to 320 kbps, since encoders accept only
+  certain ones. Below 64 kbps it mixes to mono, which sounds better than thin stereo.
+- **Metadata removal never re-encodes.** WAV, AIFF and FLAC are rebuilt from the parts that
+  hold sound, so unknown additions go too. In M4A the parts are blanked where they are,
+  because the sample tables hold absolute positions.
+- **Joining files is left out.** An action takes one input and makes one output.
+
+### Updates
+
+- **`tauri-plugin-updater`, driven from Rust.** Pages have no permission to use it; they ask
+  through Dropwheel's own commands.
+- **This ends "no networking code".** The check is one request to GitHub a day, can be
+  turned off, and downloads nothing by itself. It is on by default because a tool that opens
+  untrusted files should not stay on an old version unnoticed.
+- **The public key comes from the build.** Without one, a copy never goes online, so builds
+  from source and forks do not install this repository's releases.
+- **`requireSignedVersion` is on**, so an old release cannot be passed off as a new one.
+- **Only NSIS installs update themselves.** They are per user and need no admin rights. The
+  updater would otherwise run that installer over a portable exe or an MSI install.
+
+### Releases
+
+- **`release.yml` runs `ci.yml` as its checks** instead of repeating them, and only its last
+  job may write to the repository.
+- **`scripts/release-files.py` refuses a signature that does not match the public key**,
+  which would otherwise be noticed only when every installed copy rejected the update.
+
+### Error boundary
+
+- **One module, imported first by each page**, since there is no framework to provide one. A
+  page that fails before it is ready is replaced by a message with Reload. Later errors show
+  a bar, so work in a dialog is not lost. The radial menu hides instead: it is transparent
+  and on top of everything.
+- **Panics are logged** by a hook, because release builds have no console.
 
 ## Open questions
 

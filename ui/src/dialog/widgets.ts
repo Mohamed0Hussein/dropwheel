@@ -41,7 +41,7 @@ export function segmented<T extends string>(
 ): HTMLElement {
   const group = h("div", { class: "segmented", role: "radiogroup", "aria-label": label });
   const buttons = options.map((o) => {
-    const b = h("button", { type: "button", role: "radio", "aria-checked": o.value === initial }, o.text);
+    const b = h("button", { type: "button", role: "radio", "aria-checked": String(o.value === initial) }, o.text);
     b.addEventListener("click", () => {
       for (const other of buttons) other.setAttribute("aria-checked", String(other === b));
       onChange(o.value);

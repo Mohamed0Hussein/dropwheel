@@ -65,6 +65,11 @@ FONTS = [
     ("IBM Plex Sans Arabic", "crates/core/fonts/OFL-IBMPlexSansArabic.txt"),
 ]
 
+# Published without their licence file; the project keeps it at the top of its repository.
+UNPACKAGED = {
+    "https://github.com/ComunidadAylas/vorbis-rs": "vorbis-rs",
+}
+
 NPM = ["@tauri-apps/api", "@tauri-apps/plugin-dialog"]
 
 
@@ -151,6 +156,9 @@ def licence_files(directory):
         stem = path.name.upper()
         if path.is_file() and stem.startswith(("LICENSE", "LICENCE", "COPYING", "UNLICENSE", "NOTICE")):
             found.append((path.name, read(path)))
+    # The C libraries some crates carry along and compile.
+    for path in sorted(directory.glob("*_vendor/COPYING")):
+        found.append((path.name, read(path)))
     return found
 
 
@@ -227,6 +235,9 @@ def main():
     table = []
     linked = crates()
     files = {p["id"]: licence_files(pathlib.Path(p["manifest_path"]).parent) for p in linked}
+    for p in linked:
+        if p.get("repository") in UNPACKAGED:
+            files[p["id"]].insert(0, ("LICENSE", standard(UNPACKAGED[p["repository"]])))
     for p in linked:
         expr = p.get("license") or ""
         if not expr:

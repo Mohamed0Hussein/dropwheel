@@ -1,0 +1,160 @@
+# Builds Dropwheel and publishes it on GitHub Releases. Installed copies find it there
+# and offer the update.
+#
+# To release: set the new version in Cargo.toml (and run `cargo check` so Cargo.lock
+# follows), commit, then either push a tag named v<version> or start this workflow from
+# the Actions tab, which makes the tag itself.
+#
+# Updates have to be signed. Until the repository has the secret
+# TAURI_SIGNING_PRIVATE_KEY (and TAURI_SIGNING_PRIVATE_KEY_PASSWORD, if the key has one)
+# and the variable TAURI_UPDATER_PUBKEY, releases are published without in-app updates.
+# The README says how to make the key.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (untick to only build it)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Check the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      signed: ${{ steps.plan.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml says version $version."
+            exit 1
+          fi
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::Version $version is already released. Raise the version in Cargo.toml."
+            exit 1
+          fi
+          signed=false
+          if [[ "$HAS_KEY" == true && -n "$PUBKEY" ]]; then
+            signed=true
+          elif [[ "$HAS_KEY" == true || -n "$PUBKEY" ]]; then
+            echo "::error::Set both the secret TAURI_SIGNING_PRIVATE_KEY and the variable TAURI_UPDATER_PUBKEY, or neither."
+            exit 1
+          else
+            echo "::warning::There is no signing key, so this release has no in-app updates. See the README."
+          fi
+          prerelease=false
+          [[ "$version" == *-* ]] && prerelease=true
+          {
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+            echo "signed=$signed"
+          } >> "$GITHUB_OUTPUT"
+
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+    with:
+      skip-installers: true
+
+  build:
+    name: Build
+    needs: plan
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - run: npm ci
+        working-directory: ui
+
+      - name: Build installers
+        working-directory: ui
+        env:
+          SIGNED: ${{ needs.plan.outputs.signed }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+          PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          args=(--bundles nsis,msi)
+          # Windows Installer has no notion of versions such as 1.0.0-beta.1.
+          if [[ "$PRERELEASE" == true ]]; then args=(--bundles nsis); fi
+          if [[ "$SIGNED" == true ]]; then
+            python ../scripts/release-files.py --write-config ../target/release.conf.json
+            args+=(--config target/release.conf.json)
+          fi
+          npm run tauri build -- "${args[@]}"
+
+      - name: Collect the files
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          SIGNED: ${{ needs.plan.outputs.signed }}
+        run: |
+          args=()
+          if [[ "$SIGNED" == true ]]; then args=(--signed); fi
+          python scripts/release-files.py --version "$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --from target/release --to target/publish "${args[@]}"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release
+          path: target/publish
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [plan, checks, build]
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: release
+          path: release
+
+      # gh uploads everything to a draft first, so nobody sees half a release.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          args=(--title "Dropwheel $VERSION" --generate-notes --target "$GITHUB_SHA")
+          if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
+          gh release create "v$VERSION" release/* --repo "$GITHUB_REPOSITORY" "${args[@]}"

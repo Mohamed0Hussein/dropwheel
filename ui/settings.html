@@ -6,7 +6,7 @@
     <title>Dropwheel Settings</title>
     <link rel="stylesheet" href="/src/styles/settings.css" />
   </head>
-  <body>
+  <body data-boundary="page">
     <main class="settings">
       <header class="settings__header">
         <img class="settings__logo" src="/src/assets/icon.svg" alt="" width="40" height="40" />
@@ -64,6 +64,24 @@
             </span>
             <input type="checkbox" role="switch" id="shelf-visible" />
           </label>
+        </div>
+      </section>
+
+      <section class="group" aria-labelledby="updates-title">
+        <h2 id="updates-title">Updates</h2>
+        <div class="card">
+          <label class="switch" id="updates-switch">
+            <span>
+              <span class="choice__title">Check for updates</span>
+              <span class="choice__hint">Asks GitHub once a day. Nothing is installed until you say so.</span>
+            </span>
+            <input type="checkbox" role="switch" id="check-for-updates" />
+          </label>
+          <div class="card__actions card__actions--spread">
+            <span class="choice__hint" id="update-text" role="status" aria-live="polite"></span>
+            <button type="button" id="update-notes" class="link" hidden>What's new</button>
+            <button type="button" id="update-action">Check now</button>
+          </div>
         </div>
       </section>
 
