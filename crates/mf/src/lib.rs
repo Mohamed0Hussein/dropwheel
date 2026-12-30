@@ -172,14 +172,16 @@ pub fn can_encode(format: Format) -> bool {
     };
     *cell.get_or_init(|| {
         // Away from the caller's thread, which may belong to a window.
-        std::thread::spawn(move || {
-            let mut encoder = Encoder::new(format, 44_100, 2, 128)?;
-            encoder.write(&[0; 8820])?;
-            encoder.finish()
-        })
-        .join()
-        .is_ok_and(|result| result.is_ok_and(|bytes| !bytes.is_empty()))
+        std::thread::spawn(move || try_silence(format))
+            .join()
+            .is_ok_and(|result| result.is_ok_and(|bytes| !bytes.is_empty()))
     })
+}
+
+fn try_silence(format: Format) -> Result<Vec<u8>> {
+    let mut encoder = Encoder::new(format, 44_100, 2, 128)?;
+    encoder.write(&[0; 8820])?;
+    encoder.finish()
 }
 
 /// Frames handed to Windows at a time.
@@ -223,16 +225,21 @@ impl Encoder {
                 (api.create_sink_writer)(PCWSTR::null(), target.as_raw(), attributes.as_raw(), out)
             })?;
 
+            eprintln!("stage: sink writer made");
             let output = match format {
                 Format::Mp3 => mp3_type(api, rate, channels, kbps)?,
                 Format::M4a => aac_type(api, rate, channels, kbps)?,
             };
+            eprintln!("stage: output type made");
             let stream = writer.AddStream(&output)?;
+            eprintln!("stage: stream added");
             let input = audio_type(api, &MFAudioFormat_PCM, rate, channels)?;
             input.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, channels * 2)?;
             input.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, rate * channels * 2)?;
             writer.SetInputMediaType(stream, &input, None)?;
+            eprintln!("stage: input type set");
             writer.BeginWriting()?;
+            eprintln!("stage: writing begun");
             Ok(Encoder {
                 writer,
                 bytes,
@@ -292,7 +299,9 @@ impl Encoder {
         }
         // SAFETY: the stream is live, and each read gets a buffer of the length it is told.
         unsafe {
+            eprintln!("stage: samples written");
             self.writer.Finalize()?;
+            eprintln!("stage: finalized");
             let mut stat = STATSTG::default();
             self.bytes.Stat(&mut stat, STATFLAG_NONAME)?;
             self.bytes.Seek(0, STREAM_SEEK_SET, None)?;
@@ -388,7 +397,7 @@ mod tests {
                 assert!(
                     std::env::var_os("DROPWHEEL_REQUIRE_MF").is_none(),
                     "{format:?} cannot be written: {:?}",
-                    Encoder::new(format, 44_100, 2, 128).err()
+                    try_silence(format).map(|b| b.len())
                 );
                 continue;
             }

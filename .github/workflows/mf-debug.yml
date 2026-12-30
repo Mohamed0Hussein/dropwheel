@@ -1,0 +1,17 @@
+name: MF debug (temporary)
+on:
+  push:
+    branches: [claude/inspiring-carson-aplfw4]
+permissions:
+  contents: read
+jobs:
+  mf:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - shell: powershell
+        run: Install-WindowsFeature Server-Media-Foundation
+      - run: cargo test -p dropwheel-mf -- --nocapture
+        env:
+          DROPWHEEL_REQUIRE_MF: "1"

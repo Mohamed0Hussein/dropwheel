@@ -66,7 +66,7 @@ jobs:
         run: Install-WindowsFeature Server-Media-Foundation
 
       - name: Tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
         env:
           DROPWHEEL_REQUIRE_PDFIUM: "1"
           DROPWHEEL_REQUIRE_MF: "1"
