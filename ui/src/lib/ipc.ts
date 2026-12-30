@@ -11,6 +11,7 @@ export interface Settings {
   outputDir: string | null;
   startWithWindows: boolean;
   notifications: boolean;
+  checkForUpdates: boolean;
 }
 
 export interface SettingsInfo {
@@ -26,6 +27,7 @@ export interface SettingsChange {
   output?: { mode: "nextToOriginal" } | { mode: "folder"; path: string };
   startWithWindows?: boolean;
   notifications?: boolean;
+  checkForUpdates?: boolean;
   shelfVisible?: boolean;
 }
 
@@ -213,11 +215,19 @@ export interface MetadataField {
   value: string;
 }
 
+/** Mirrors `Status` in src-tauri/src/updates.rs. */
+export type UpdateStatus =
+  | { state: "off" | "idle" | "checking" | "current" }
+  | { state: "available"; version: string; installable: boolean }
+  | { state: "downloading"; version: string; percent: number | null }
+  | { state: "failed"; message: string };
+
 export const EVENTS = {
   radialOpen: "radial:open",
   jobStarted: "job:started",
   jobProgress: "job:progress",
   jobFinished: "job:finished",
+  updateStatus: "update:status",
 } as const;
 
 export const settingsInfo = () => invoke<SettingsInfo>("settings_info");
@@ -238,3 +248,8 @@ export const estimateCompress = (target: Compress) => invoke<Estimate>("estimate
 export const readMetadata = (index: number) => invoke<MetadataField[]>("read_metadata", { index });
 export const dialogRun = (params: Params) => invoke<number>("dialog_run", { params });
 export const cancelJob = (jobId: number) => invoke<boolean>("cancel_job", { jobId });
+
+export const updateStatus = () => invoke<UpdateStatus>("update_status");
+export const checkForUpdates = () => invoke<UpdateStatus>("check_for_updates");
+export const installUpdate = () => invoke<void>("install_update");
+export const openReleases = () => invoke<void>("open_releases");

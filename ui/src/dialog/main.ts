@@ -1,3 +1,5 @@
+import { pageReady, reportError } from "../lib/boundary";
+
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -185,4 +187,8 @@ await listen<JobProgress>(EVENTS.jobProgress, ({ payload }) => {
 });
 await listen<JobFinished>(EVENTS.jobFinished, ({ payload }) => onFinished(payload));
 
-start().catch((err: unknown) => showMessage(String(err)));
+start().then(pageReady, (err: unknown) => {
+  // The app answers with a sentence when it refuses something; anything else is a bug.
+  if (typeof err === "string") showMessage(err);
+  else reportError(err);
+});

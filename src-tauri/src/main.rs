@@ -13,6 +13,7 @@ mod settings;
 mod settings_window;
 mod shelf;
 mod tray;
+mod updates;
 
 use anyhow::Context;
 use tauri::{Manager, RunEvent};
@@ -27,7 +28,17 @@ fn main() {
     }
 }
 
+/// Panics otherwise vanish: a release build has no console.
+fn log_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log::error!("panic: {info}");
+        default(info);
+    }));
+}
+
 fn run() -> anyhow::Result<()> {
+    log_panics();
     let app = tauri::Builder::default()
         // Must come first so a second launch is turned away before anything else starts.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -40,6 +51,7 @@ fn run() -> anyhow::Result<()> {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
@@ -69,6 +81,11 @@ fn run() -> anyhow::Result<()> {
             commands::read_metadata,
             commands::dialog_run,
             commands::cancel_job,
+            commands::update_status,
+            commands::check_for_updates,
+            commands::install_update,
+            commands::open_releases,
+            commands::report_error,
         ])
         .setup(|app| {
             let path = settings::default_path(app.handle())?;
@@ -85,6 +102,7 @@ fn run() -> anyhow::Result<()> {
             app.manage(jobs::Jobs::default());
             app.manage(dialog::Dialogs::default());
             app.manage(previews::Previews::default());
+            updates::start(app.handle());
             pdfium::install(app.handle());
             tray::create(app.handle())?;
             radial::create(app.handle())?;

@@ -18,6 +18,7 @@ use crate::jobs::{self, Jobs};
 use crate::previews::{Preview, Previews};
 use crate::radial::{self, DroppedFile, Menu, MenuAction, RadialState};
 use crate::settings::{Settings, SettingsStore};
+use crate::updates::{self, Updates};
 
 type CommandResult<T> = Result<T, String>;
 
@@ -56,6 +57,7 @@ pub struct SettingsChange {
     output: Option<OutputChoice>,
     start_with_windows: Option<bool>,
     notifications: Option<bool>,
+    check_for_updates: Option<bool>,
     shelf_visible: Option<bool>,
 }
 
@@ -90,6 +92,9 @@ pub fn update_settings(
     }
     if let Some(on) = change.notifications {
         store.update(|s| s.notifications = on);
+    }
+    if let Some(on) = change.check_for_updates {
+        store.update(|s| s.check_for_updates = on);
     }
     if let Some(visible) = change.shelf_visible {
         crate::shelf::set_visible(&app, visible);
@@ -386,4 +391,35 @@ pub fn dialog_run(
 #[tauri::command]
 pub fn cancel_job(jobs: State<'_, Jobs>, job_id: u64) -> bool {
     jobs.cancel(job_id)
+}
+
+#[tauri::command]
+pub fn update_status(updates: State<'_, Updates>) -> updates::Status {
+    updates.status()
+}
+
+#[tauri::command]
+pub async fn check_for_updates(app: AppHandle) -> updates::Status {
+    updates::check(&app).await
+}
+
+/// Downloads and installs the version last found. Dropwheel restarts when it works.
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> CommandResult<()> {
+    updates::install(&app).await
+}
+
+#[tauri::command]
+pub fn open_releases() {
+    updates::open_releases();
+}
+
+/// Longest page error worth keeping.
+const MAX_REPORT: usize = 4000;
+
+/// Puts an error a page did not expect in the log. Called by ui/src/lib/boundary.ts.
+#[tauri::command]
+pub fn report_error(window: WebviewWindow, message: String) {
+    let message: String = message.chars().take(MAX_REPORT).collect();
+    log::error!("page {}: {message}", window.label());
 }

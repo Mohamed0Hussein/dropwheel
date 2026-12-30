@@ -1,3 +1,5 @@
+import { pageReady } from "./lib/boundary";
+
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -69,3 +71,5 @@ await listen<JobFinished>(EVENTS.jobFinished, ({ payload }) => {
     setText(IDLE_TEXT);
   }, RESULT_MS);
 });
+
+pageReady();
