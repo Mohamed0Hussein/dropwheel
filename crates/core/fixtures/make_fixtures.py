@@ -5,6 +5,15 @@
 Every image is a few kilobytes: 64x48 pixels with four coloured quadrants, so tests can
 tell which way up a decoded image is (top-left red, top-right green, bottom-left blue,
 bottom-right white).
+
+The videos are one second of photo.bmp at 24 frames a second, made with FFmpeg:
+
+    ffmpeg -loop 1 -framerate 24 -i photo.bmp -t 1 \\
+        -vf scale=128:96:flags=neighbor,format=yuv420p -bitexact -c:v CODEC FILE
+
+with libx264 -crf 20 for clip.mp4, libvpx-vp9 for clip.webm and wmv2 for clip.wmv, then
+
+    ffmpeg -display_rotation:v:0 90 -i clip.mp4 -c copy -bitexact rotated.mov
 """
 
 import io
