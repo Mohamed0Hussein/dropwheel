@@ -1,6 +1,6 @@
 [package]
 name = "dropwheel-mf"
-description = "Windows Media Foundation access for Dropwheel: MP3 and AAC through Windows' own encoders."
+description = "Windows Media Foundation access for Dropwheel: MP3, AAC and video through Windows' own codecs."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Media_MediaFoundation",
     "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
     "Win32_System_LibraryLoader",
     "Win32_System_Variant",
 ] }

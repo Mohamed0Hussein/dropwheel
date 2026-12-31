@@ -30,6 +30,8 @@ pub enum FileKind {
     Flac,
     Ogg,
     Opus,
+    /// Any video container: MP4, M4V, MOV, MKV, WEBM, AVI or WMV.
+    Video,
     Unknown,
 }
 
@@ -62,6 +64,10 @@ impl FileKind {
         match Self::sniff(head) {
             Some(Sniffed::Zip) if ext == "docx" => FileKind::Docx,
             Some(Sniffed::Zip) => FileKind::Unknown,
+            // Sound in an MP4 with a general brand; only the extension marks it.
+            Some(Sniffed::Kind(FileKind::Video)) if matches!(ext.as_str(), "m4a" | "m4b") => {
+                FileKind::M4a
+            }
             Some(Sniffed::Kind(kind)) => kind,
             None if is_text_extension(&ext) && looks_like_text(head) => FileKind::Txt,
             // MP3 and AAC frames have only a weak signature, so the extension has a say.
@@ -97,6 +103,15 @@ impl FileKind {
         }
         if head.starts_with(b"OggS") {
             return sniff_ogg(head).map(Sniffed::Kind);
+        }
+        if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"AVI ".as_slice()) {
+            return kind(FileKind::Video);
+        }
+        // Matroska and WebM share the EBML header; WMV is an ASF file.
+        if head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
+            || head.starts_with(&[0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11])
+        {
+            return kind(FileKind::Video);
         }
         // "BM" alone is too weak; also require the reserved header fields to be zero.
         if head.starts_with(b"BM") && head.get(6..10) == Some([0u8; 4].as_slice()) {
@@ -176,6 +191,7 @@ impl FileKind {
             FileKind::Flac => "flac",
             FileKind::Ogg => "ogg",
             FileKind::Opus => "opus",
+            FileKind::Video => "mp4",
             FileKind::Unknown => "bin",
         }
     }
@@ -203,6 +219,7 @@ impl FileKind {
             FileKind::Flac => "FLAC",
             FileKind::Ogg => "OGG",
             FileKind::Opus => "OPUS",
+            FileKind::Video => "VIDEO",
             FileKind::Unknown => "unknown",
         }
     }
@@ -214,9 +231,20 @@ enum Sniffed {
     Zip,
 }
 
-/// AVIF and HEIC are both ISO-BMFF files told apart by the brands in their `ftyp` box.
+/// The leading `ftyp` brands of MP4, M4V, MOV and phone recordings. Only the major brand
+/// counts: audio (`M4A `) and Canon raw photos (`crx `) list `isom` as compatible.
+const VIDEO_BRANDS: [&[u8]; 11] = [
+    b"iso", b"mp4", b"avc1", b"M4V", b"qt  ", b"3gp", b"3g2", b"MSNV", b"dash", b"f4v ", b"XAVC",
+];
+
+/// AVIF, HEIC and MP4 are all ISO-BMFF files told apart by the brands in their `ftyp` box.
 fn sniff_iso_bmff(head: &[u8]) -> Option<FileKind> {
-    if head.get(4..8)? != b"ftyp" {
+    let first_box = head.get(4..8)?;
+    // Old QuickTime files have no `ftyp` box.
+    if [b"moov", b"mdat", b"wide"].iter().any(|b| first_box == *b) {
+        return Some(FileKind::Video);
+    }
+    if first_box != b"ftyp" {
         return None;
     }
     let size = u32::from_be_bytes(head.get(0..4)?.try_into().ok()?) as usize;
@@ -237,6 +265,8 @@ fn sniff_iso_bmff(head: &[u8]) -> Option<FileKind> {
         Some(FileKind::Heic)
     } else if matches!(major, b"M4A " | b"M4B ") {
         Some(FileKind::M4a)
+    } else if VIDEO_BRANDS.iter().any(|b| major.starts_with(b)) {
+        Some(FileKind::Video)
     } else {
         None
     }
@@ -317,6 +347,10 @@ mod tests {
             (b"II*\0\x08\0\0\0", FileKind::Tiff),
             (b"MM\0*\0\0\0\x08", FileKind::Tiff),
             (&[0, 0, 1, 0, 1, 0, 16, 16], FileKind::Ico),
+            (b"RIFF\x24\0\0\0AVI LIST", FileKind::Video),
+            (b"\x1A\x45\xDF\xA3\x01\0", FileKind::Video),
+            (b"\x30\x26\xB2\x75\x8E\x66\xCF\x11", FileKind::Video),
+            (b"\0\0\0\x08wide\0\0", FileKind::Video),
             (b"%PDF-1.7\n", FileKind::Pdf),
             (b"\r\n  junk %PDF-1.4", FileKind::Pdf),
             (b"RIFF\x24\0\0\0WAVEfmt ", FileKind::Wav),
@@ -353,7 +387,7 @@ mod tests {
         );
         assert_eq!(
             FileKind::classify(&ftyp(b"mp42", &[]), "mp4"),
-            FileKind::Unknown
+            FileKind::Video
         );
     }
 
@@ -410,9 +444,19 @@ mod tests {
             FileKind::classify(&ftyp(b"mif1", &[b"heic"]), ""),
             FileKind::Heic
         );
-        // An MP4 is ISO-BMFF too, but not an image.
+    }
+
+    #[test]
+    fn tells_video_from_other_iso_bmff() {
+        for brand in [b"isom", b"mp42", b"qt  ", b"M4V ", b"3gp5"] {
+            assert_eq!(
+                FileKind::classify(&ftyp(brand, &[b"mp41"]), ""),
+                FileKind::Video
+            );
+        }
+        // A Canon raw photo.
         assert_eq!(
-            FileKind::classify(&ftyp(b"isom", &[b"mp41"]), ""),
+            FileKind::classify(&ftyp(b"crx ", &[b"isom"]), ""),
             FileKind::Unknown
         );
     }

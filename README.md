@@ -54,6 +54,7 @@ sense for those files, and all the work happens on your PC.
   Images to PDF and PDF pages to images. PDF to Word or text, and Word or text to PDF.
 - **Sound too.** Convert between MP3, M4A, WAV, FLAC, OGG and OPUS with the titles and
   covers kept, trim and fade on a waveform, and even out the volume.
+- **Turn videos into GIFs.** MP4, MOV, MKV, WEBM, AVI and WMV become looping animations.
 - **Compress** photos, PDFs and sound by quality, or down to a target size, with a live estimate
   of the result.
 - **Crop and edit** with aspect presets, rotate, flip, black and white, brightness and
@@ -152,6 +153,7 @@ Actions that need choices open a dialog with a live preview.
 | **Word (DOCX)** | PDF, TXT | Metadata |
 | **Text (TXT)** | DOCX, PDF | |
 | **Sound**: MP3, M4A, AAC, WAV, AIFF, FLAC, OGG, OPUS | MP3, M4A, WAV, FLAC, OGG, OPUS | Compress, Trim, Volume, Metadata |
+| **Video**: MP4, M4V, MOV, MKV, WEBM, AVI, WMV | GIF | |
 
 Dropwheel reads a file's type from its content, not its name, so a PNG renamed to `.jpg`
 is still treated as a PNG. Results are named after the original and the action:
@@ -178,7 +180,7 @@ name is taken, Dropwheel adds a number, as in `photo_compressed (2).jpg`.
 </details>
 
 <details>
-<summary><b>Document conversions in detail</b></summary>
+<summary><b>Document and video conversions in detail</b></summary>
 
 <br>
 
@@ -191,6 +193,7 @@ name is taken, Dropwheel adds a number, as in `photo_compressed (2).jpg`.
 | DOCX | PDF | Headings, styles, colours, lists, tables, pictures, page breaks and right-to-left text. |
 | DOCX | TXT | Paragraphs as lines, list markers kept, table cells separated by tabs. |
 | TXT | DOCX, PDF | One paragraph per line. UTF-8, UTF-16 and older Windows encodings are recognised. |
+| Video | GIF | The whole video, looping, without sound: up to 12 frames a second and 480 pixels on the longest side. |
 
 PDFs Dropwheel writes have real, searchable text, set in Noto Sans and IBM Plex Sans
 Arabic with Windows fonts for other scripts. On PDFs, Compress shrinks the pictures,
@@ -443,7 +446,7 @@ updates. Copies you build yourself do not either.
 dropwheel/
 ├─ crates/core/     All file processing, in plain Rust: no UI, fully unit tested
 ├─ crates/wic/      Windows Imaging Component bindings for HEIC and AVIF
-├─ crates/mf/       Windows Media Foundation bindings for writing MP3 and M4A
+├─ crates/mf/       Windows Media Foundation bindings for writing MP3 and M4A and reading video
 ├─ src-tauri/       The desktop app: tray, windows, jobs, settings, notifications
 ├─ ui/              The interface: TypeScript and Vite, one page per window
 ├─ scripts/         PDFium download, icon generator, notices, release files, Linux cross-build
@@ -496,7 +499,9 @@ it blank, and the error goes to the log file. A job that crashes costs one file,
 - **Password-protected PDFs** are refused rather than opened.
 - **HEIC and AVIF** need Microsoft's free Store extensions to open, and saving as HEIC
   needs the paid HEVC extension.
-
+- **Videos** open through Windows' own decoders. H.264 and WMV work out of the box; HEVC,
+  VP9 and AV1 may need an extension from the Microsoft Store, and "N" editions of Windows
+  need the Media Feature Pack. Long videos make very large GIFs, and there is no trimming.
 - **MP3 and M4A** need Windows' encoders to write, which "N" editions lack.
 
 <details>

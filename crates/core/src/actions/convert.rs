@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::{documents, support};
+use super::{documents, support, video};
 use crate::action::{Action, ActionGroup, Options, Params};
 use crate::audio::{self, Encoding, Render, read::Reader};
 use crate::error::{Error, Result};
@@ -39,12 +39,14 @@ pub static WAV: Convert = Convert::new("convert.wav", Wav);
 pub static FLAC: Convert = Convert::new("convert.flac", Flac);
 pub static OGG: Convert = Convert::new("convert.ogg", Ogg);
 pub static OPUS: Convert = Convert::new("convert.opus", Opus);
+pub static GIF: Convert = Convert::new("convert.gif", Gif);
 
 /// The formats a file of kind `source` can sensibly be converted to.
 ///
 /// Images go to other image formats or a PDF page. A PDF gives its text or page images.
 /// DOCX and TXT go to each other and to PDF. Image to text would need OCR, which is out of
-/// scope. Sound goes to any sound format.
+/// scope. Sound goes to any sound format, and a video
+/// becomes an animated GIF.
 pub fn targets(source: FileKind) -> &'static [FileKind] {
     match source {
         Jpeg | Png | Webp | Bmp | Tiff | Gif | Ico | Avif | Heic => {
@@ -54,6 +56,7 @@ pub fn targets(source: FileKind) -> &'static [FileKind] {
         Docx => &[Pdf, Txt],
         Txt => &[Docx, Pdf],
         Mp3 | M4a | Aac | Wav | Aiff | Flac | Ogg | Opus => &[Mp3, M4a, Wav, Flac, Ogg, Opus],
+        Video => &[Gif],
         Unknown => &[],
     }
 }
@@ -94,6 +97,9 @@ impl Action for Convert {
             let spec = Reader::open(input, kind)?.spec();
             let render = Render::new(Encoding::convert(self.target, spec));
             return audio::save(input, kind, &render, "converted", opts, out);
+        }
+        if kind == Video {
+            return video::to_gif(input, opts, out);
         }
         match (kind.is_image(), self.target.is_image()) {
             (true, true) => {}

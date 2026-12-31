@@ -11,13 +11,14 @@ pub mod metadata;
 pub mod redact;
 pub mod sound;
 mod support;
+mod video;
 
 pub use convert::{Convert, targets};
 
 use crate::action::Action;
 use crate::kind::FileKind;
 
-static ALL: [&dyn Action; 25] = [
+static ALL: [&dyn Action; 26] = [
     &convert::DOCX,
     &convert::PDF,
     &convert::TXT,
@@ -34,6 +35,7 @@ static ALL: [&dyn Action; 25] = [
     &convert::FLAC,
     &convert::OGG,
     &convert::OPUS,
+    &convert::GIF,
     &compress::COMPRESS,
     &sound::TRIM,
     &sound::VOLUME,
@@ -132,6 +134,7 @@ mod tests {
                 "FLAC",
                 "OGG",
                 "OPUS",
+                "GIF",
                 "COMPRESS",
                 "TRIM",
                 "VOLUME",
@@ -200,6 +203,13 @@ mod tests {
     }
 
     #[test]
+    fn videos_become_gifs_and_images_do_not() {
+        assert_eq!(converts(&[Video]), ["GIF"]);
+        assert!(tools(&[Video]).is_empty());
+        assert!(!converts(&[Png]).contains(&"GIF"));
+    }
+
+    #[test]
     fn unknown_files_get_nothing() {
         assert!(for_kinds(&[Unknown]).is_empty());
         assert!(for_kinds(&[]).is_empty());
@@ -221,7 +231,7 @@ mod tests {
     fn every_action_applies_to_something() {
         let kinds = [
             Jpeg, Png, Webp, Bmp, Tiff, Gif, Ico, Avif, Heic, Pdf, Docx, Txt, Mp3, M4a, Aac, Wav,
-            Aiff, Flac, Ogg, Opus,
+            Aiff, Flac, Ogg, Opus, Video,
         ];
         for a in all() {
             let unavailable = match a.id() {

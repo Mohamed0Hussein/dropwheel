@@ -52,6 +52,7 @@ export type FileKind =
   | "flac"
   | "ogg"
   | "opus"
+  | "video"
   | "unknown";
 
 export interface DroppedFile {

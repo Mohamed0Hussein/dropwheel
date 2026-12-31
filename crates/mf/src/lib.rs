@@ -1,5 +1,5 @@
 //! Windows Media Foundation, for the sound formats whose encoders come with Windows:
-//! MP3 and AAC in an M4A file.
+//! MP3 and AAC in an M4A file. [`video`] reads the pictures of a video.
 //!
 //! Windows' "N" editions leave Media Foundation out, so nothing here is linked: its
 //! functions are looked up when first needed, and [`can_encode`] says whether that worked.
@@ -7,6 +7,8 @@
 //! The whole crate is empty on other platforms.
 
 #![cfg(windows)]
+
+pub mod video;
 
 use std::ffi::c_void;
 use std::fs::File;
@@ -42,14 +44,17 @@ pub enum Format {
 
 #[derive(Debug)]
 pub struct Error {
-    /// The HRESULT, for the log.
+    /// The HRESULT, for the log; 0 when the message says it all.
     pub code: i32,
     pub message: String,
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} (0x{:08X})", self.message, self.code)
+        match self.code {
+            0 => f.write_str(&self.message),
+            code => write!(f, "{} (0x{code:08X})", self.message),
+        }
     }
 }
 
@@ -92,6 +97,7 @@ struct Api {
     create_memory_buffer: unsafe extern "system" fn(u32, Out) -> HRESULT,
     create_file: unsafe extern "system" fn(i32, i32, i32, PCWSTR, Out) -> HRESULT,
     create_sink_writer: unsafe extern "system" fn(PCWSTR, *mut c_void, *mut c_void, Out) -> HRESULT,
+    create_source_reader: unsafe extern "system" fn(*mut c_void, *mut c_void, Out) -> HRESULT,
     output_types: unsafe extern "system" fn(*const GUID, u32, *mut c_void, Out) -> HRESULT,
 }
 
@@ -127,6 +133,10 @@ fn api() -> Result<&'static Api> {
                 create_memory_buffer: address(platform, s!("MFCreateMemoryBuffer"))?,
                 create_file: address(platform, s!("MFCreateFile"))?,
                 create_sink_writer: address(read_write, s!("MFCreateSinkWriterFromURL"))?,
+                create_source_reader: address(
+                    read_write,
+                    s!("MFCreateSourceReaderFromByteStream"),
+                )?,
                 output_types: address(transcode, s!("MFTranscodeGetAudioOutputAvailableTypes"))?,
             };
             startup(MF_VERSION, MFSTARTUP_LITE).is_ok().then_some(api)

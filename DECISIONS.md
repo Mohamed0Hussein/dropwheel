@@ -234,6 +234,14 @@ Choices made while building Dropwheel, with the reason for each. Newest phase la
 - **AVIF reading uses WIC too**, for the same reason as HEIC. The pure-Rust decoder
   (`avif-decode` with `rav1d`) needs Rust 1.98. The `image` crate's own AVIF decoding
   pulls in `mp4parse` (MPL-2.0) and a C build of dav1d.
+- **Video to GIF decodes with Media Foundation**, in `crates/mf` beside the sound
+  encoders. Bundling FFmpeg would open more files but add tens of megabytes and LGPL or GPL
+  duties, and relying on an installed one would fail for most people. The "N" editions of
+  Windows lack Media Foundation, and an exe that imports a missing DLL does not start, so
+  its functions are looked up at run time. Media Foundation also scales, applies the
+  rotation phones record and squares the pixels.
+- **GIFs are capped at 12 frames a second and 480 pixels**, since the format compresses
+  video badly. Frames are encoded one at a time, so length costs disk space, not memory.
 - **PNG palette reduction uses NeuQuant** (`color_quant`, MIT), which the `image` crate
   already depends on. libimagequant would give better palettes but is GPL. Fully
   transparent pixels get a palette entry of their own: NeuQuant treats alpha as one more

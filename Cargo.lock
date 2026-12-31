@@ -1256,7 +1256,7 @@ dependencies = [
 
 [[package]]
 name = "dropwheel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "dropwheel-core",
@@ -1275,7 +1275,7 @@ dependencies = [
 
 [[package]]
 name = "dropwheel-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "audioadapter-buffers",
  "chardetng",
@@ -1316,7 +1316,7 @@ dependencies = [
 
 [[package]]
 name = "dropwheel-mf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "tempfile",
  "windows",
@@ -1324,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "dropwheel-wic"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "windows",
 ]
